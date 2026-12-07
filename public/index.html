@@ -98,6 +98,7 @@
     <button type="button" data-view="auswertung" title="Burn-down, Verantwortliche × Status, Punkte ohne Komponente" data-i18n-title><span aria-hidden="true">📊</span> <span data-i18n>Auswertung</span></button>
   </div>
     <a class="pillbtn" href="roadmap.html"><span aria-hidden="true">🗺</span> <span data-i18n>Roadmap</span></a>
+    <button id="btnRegeln" class="pillbtn" type="button" title="Welche Standardwerte und Regeln gelten wann?" data-i18n-title><span aria-hidden="true">ⓘ</span> <span data-i18n>Regeln</span></button>
   </div>
 </section>
 
@@ -190,6 +191,7 @@
       <label class="f-verant"><span data-i18n>Verantwortlich (Person)</span>
         <input name="verantwortlicher" id="fmVerant" type="text" list="personen" placeholder="z. B. Thorsten Grelle" data-i18n-ph>
         <datalist id="personen"></datalist>
+        <small id="fmVerantHinweis" class="feldhinweis" hidden></small>
       </label>
       <label class="f-faellig"><span data-i18n>Bis wann</span>
         <input name="faellig" id="fmFaellig" type="date">
@@ -334,6 +336,15 @@
 <dialog id="dlgVerlauf" class="dialog">
   <h2 id="verlaufTitel" data-i18n>Verlauf</h2>
   <div id="verlaufListe" class="verlauf"></div>
+  <footer class="dialog__footer">
+    <span class="spacer"></span>
+    <button type="button" class="btn btn--ghost" data-close data-i18n>Schließen</button>
+  </footer>
+</dialog>
+
+<dialog id="dlgRegeln" class="dialog dialog--regeln">
+  <h2 data-i18n>Regeln und Standardwerte</h2>
+  <div id="regelnInhalt"></div>
   <footer class="dialog__footer">
     <span class="spacer"></span>
     <button type="button" class="btn btn--ghost" data-close data-i18n>Schließen</button>
