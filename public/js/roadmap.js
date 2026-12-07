@@ -16,22 +16,22 @@
 
   var BEREICHE = ['Hardware/Mechanik', 'Elektrik/Elektronik', 'Simulation/Berechnung',
     'Montage/Fertigung', 'Design', 'Software', 'Advanced Development'];
-  var BAUGRUPPEN = ['Kopf', 'Torso', 'Arm', 'Pelvis/Hüfte', 'Bein', 'Fuß', 'Übergreifend'];
+  var BAUGRUPPEN = ['Kopf', 'Torso', 'Arm', 'Pelvis/Hüfte', 'Beine', 'Übergreifend'];
   var PRIOS = ['Hoch', 'Mittel', 'Niedrig'];
-  var STATI = ['Open', 'Assigned', 'In Progress', 'In Review', 'Closed', 'Canceled'];
+  var STATI = ['Open', 'In Progress', 'In Review', 'Closed', 'Canceled'];
   // Closed/Canceled = abgeschlossen (alte Werte "Erledigt" usw. kommen nicht mehr vom Server)
   function fertig(e) { return e.status === 'Closed' || e.status === 'Canceled' || e.status === 'Erledigt'; }
   function inArbeit(e) { return !fertig(e) && e.status !== 'Open' && e.status !== 'Offen'; }
   var TEAMS = ['Advanced Development', 'Pre Series'];
   var RELEASE_STATI = ['Geplant', 'In Arbeit', 'Freigegeben'];
   // Feste Ziel-Releases wie im Board (store.js / worker: ZIEL_RELEASES)
-  var ZIEL_RELEASES = ['4.1.1', '4.1.2', '4.1.3', '4.2.0'];
+  var ZIEL_RELEASES = ['4.1.1', '4.1.2', '4.1.3', '4.1.4', '4.2.0'];
   var STANDARD_RELEASES = ZIEL_RELEASES;
   var DEMO_KEY = 'opl.roadmap.demo.v2';
   var POLL_MS = 30000; // wie in store.js
 
   var SEITEN = ['Links', 'Rechts', 'Beidseitig'];
-  var PAARIG = ['Arm', 'Bein', 'Fuß'];
+  var PAARIG = ['Arm', 'Beine'];
 
   // Koerperzonen auf assets/img/4ne1-gen4-front.png (550 × 881 px, Frontansicht):
   // die rechte Seite des Roboters liegt im Bild links.
@@ -41,10 +41,9 @@
     { key: 'Arm|Rechts', bg: 'Arm', seite: 'Rechts', label: 'Arm rechts', at: [160, 330], form: '<polygon points="196,196 224,244 172,462 112,452 146,226"/>' },
     { key: 'Arm|Links', bg: 'Arm', seite: 'Links', label: 'Arm links', at: [416, 330], form: '<polygon points="380,196 352,244 404,462 464,452 430,226"/>' },
     { key: 'Pelvis/Hüfte', bg: 'Pelvis/Hüfte', seite: '', label: 'Pelvis/Hüfte', at: [288, 452], form: '<rect x="198" y="404" width="180" height="108" rx="26"/>' },
-    { key: 'Bein|Rechts', bg: 'Bein', seite: 'Rechts', label: 'Bein rechts', at: [238, 640], form: '<rect x="196" y="516" width="86" height="262" rx="30"/>' },
-    { key: 'Bein|Links', bg: 'Bein', seite: 'Links', label: 'Bein links', at: [338, 640], form: '<rect x="294" y="516" width="86" height="262" rx="30"/>' },
-    { key: 'Fuß|Rechts', bg: 'Fuß', seite: 'Rechts', label: 'Fuß rechts', at: [238, 808], form: '<rect x="200" y="782" width="78" height="56" rx="22"/>' },
-    { key: 'Fuß|Links', bg: 'Fuß', seite: 'Links', label: 'Fuß links', at: [338, 808], form: '<rect x="298" y="782" width="78" height="56" rx="22"/>' }
+    // Beine inkl. Fuß
+    { key: 'Beine|Rechts', bg: 'Beine', seite: 'Rechts', label: 'Bein rechts (inkl. Fuß)', at: [238, 660], form: '<rect x="196" y="516" width="86" height="322" rx="30"/>' },
+    { key: 'Beine|Links', bg: 'Beine', seite: 'Links', label: 'Bein links (inkl. Fuß)', at: [338, 660], form: '<rect x="294" y="516" width="86" height="322" rx="30"/>' }
   ];
   var ZONEN_EXTRA = [
     { key: 'Übergreifend', bg: 'Übergreifend', seite: '', label: 'Übergreifend' },
@@ -355,7 +354,7 @@
     if (r && alle.length) {
       var stats = el('div', 'rm-col__stats');
       var bar = el('div', 'progress');
-      [['Closed/Canceled', 'erledigt', fertig], ['Assigned/In Progress/In Review', 'arbeit', inArbeit],
+      [['Closed/Canceled', 'erledigt', fertig], ['In Progress/In Review', 'arbeit', inArbeit],
        ['Open', 'offen', function (e) { return !fertig(e) && !inArbeit(e); }]].forEach(function (s) {
         var n = alle.filter(s[2]).length;
         var seg = el('div', 'progress__seg progress__seg--' + s[1]);

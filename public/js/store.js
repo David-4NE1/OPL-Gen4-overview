@@ -45,10 +45,10 @@
   ];
   var PRIOS = ['Hoch', 'Mittel', 'Niedrig'];
   // Status-Workflow; Closed und Canceled gelten als abgeschlossen
-  var STATI = ['Open', 'Assigned', 'In Progress', 'In Review', 'Closed', 'Canceled'];
+  var STATI = ['Open', 'In Progress', 'In Review', 'Closed', 'Canceled'];
   var STATUS_ABGESCHLOSSEN = ['Closed', 'Canceled'];
   // Alte Werte (bis 11/2026) und Schreibvarianten auf die neuen abbilden
-  var STATUS_ALT = { offen: 'Open', inarbeit: 'In Progress', erledigt: 'Closed', cancelled: 'Canceled', done: 'Closed', inprogress: 'In Progress', inreview: 'In Review' };
+  var STATUS_ALT = { offen: 'Open', inarbeit: 'In Progress', erledigt: 'Closed', cancelled: 'Canceled', done: 'Closed', inprogress: 'In Progress', inreview: 'In Review', assigned: 'Open', zugewiesen: 'Open' };
   function statusNormalisieren(s) {
     var k = String(s || '').toLowerCase().replace(/[^a-z]/g, '');
     for (var i = 0; i < STATI.length; i++) if (STATI[i].toLowerCase().replace(/[^a-z]/g, '') === k) return STATI[i];
@@ -66,13 +66,18 @@
     'Thermik', 'Elektronik & Software', 'BOM/CAD & Dokumentation', 'Industrialisierung & Design'
   ];
   // Reihenfolge von Kopf bis Fuß
-  var BAUGRUPPEN = ['Kopf', 'Torso', 'Arm', 'Pelvis/Hüfte', 'Bein', 'Fuß', 'Übergreifend'];
+  var BAUGRUPPEN = ['Kopf', 'Torso', 'Arm', 'Pelvis/Hüfte', 'Beine', 'Übergreifend'];
+  var BAUGRUPPE_ALT = { 'Bein': 'Beine', 'Fuß': 'Beine', 'Fuss': 'Beine' };
+  // Paarige Baugruppen: Seite standardmaessig "Beidseitig"
+  var PAARIG = ['Arm', 'Beine'];
+  // Standard-Verantwortliche je Baugruppe (muss zu worker/index.js passen)
+  var VERANT_STANDARD = { 'Arm': 'Jannik Göz', 'Beine': 'Marc Gunia', 'Torso': 'Hendrix Mortimore', 'Pelvis/Hüfte': 'Wilson Colin', 'Kopf': 'Marc Zinner' };
   // Seite aus Sicht des Roboters (fuer paarige Baugruppen wie Arm, Bein, Fuß)
   var SEITEN = ['Links', 'Rechts', 'Beidseitig'];
   // Nacharbeit an bestehenden Teilen
   var NACHARBEIT = ['Re-Milling', 'Modification', 'Re-Milling + Modification'];
   // Ziel-Release je Punkt; erledigte Punkte ohne Angabe laufen unter 4.1.1 (wie im Worker)
-  var ZIEL_RELEASES = ['4.1.1', '4.1.2', '4.1.3', '4.2.0'];
+  var ZIEL_RELEASES = ['4.1.1', '4.1.2', '4.1.3', '4.1.4', '4.2.0'];
   var ZIEL_RELEASE_ERLEDIGT = '4.1.1';
   // Alte Freitext-Themen ohne eigenen Informationsgehalt: fallen beim Einordnen weg
   var THEMEN_GENERISCH = ['CAD', 'Montage', 'Kabel', 'Design', 'Schrauben', 'Berechnung', 'Passung',
@@ -154,15 +159,16 @@
   }
 
   function normalizeEntry(e) {
+    var bg = BAUGRUPPE_ALT[e.baugruppe] || (BAUGRUPPEN.indexOf(e.baugruppe) >= 0 ? e.baugruppe : '');
     return {
       nr: e.nr,
       bereich: BEREICHE.indexOf(e.bereich) >= 0 ? e.bereich : BEREICHE[0],
       thema: e.thema || '',
       prio: PRIOS.indexOf(e.prio) >= 0 ? e.prio : 'Mittel',
-      verantwortlicher: e.verantwortlicher || '',
+      verantwortlicher: String(e.verantwortlicher || '').trim() || VERANT_STANDARD[bg] || '',
       verantwortlichkeit: VERANTWORTLICHKEITEN.indexOf(e.verantwortlichkeit) >= 0 ? e.verantwortlichkeit : '',
-      baugruppe: BAUGRUPPEN.indexOf(e.baugruppe) >= 0 ? e.baugruppe : '',
-      seite: SEITEN.indexOf(e.seite) >= 0 ? e.seite : '',
+      baugruppe: bg,
+      seite: SEITEN.indexOf(e.seite) >= 0 ? e.seite : (PAARIG.indexOf(bg) >= 0 ? 'Beidseitig' : ''),
       nacharbeit: NACHARBEIT.indexOf(e.nacharbeit) >= 0 ? e.nacharbeit : '',
       zielRelease: ZIEL_RELEASES.indexOf(e.zielRelease) >= 0 ? e.zielRelease
         : (statusNormalisieren(e.status) === 'Closed' ? ZIEL_RELEASE_ERLEDIGT : ''),
@@ -537,9 +543,9 @@
   function cycle(nr, feld) {
     var e = byNr(nr);
     if (!e) return;
-    // Status per Klick: Open → Assigned → In Progress → In Review → Closed → Open
+    // Status per Klick: Open → In Progress → In Review → Closed → Open
     // (Canceled nur bewusst im Bearbeiten-Dialog)
-    var list = feld === 'prio' ? PRIOS : STATI.slice(0, 5);
+    var list = feld === 'prio' ? PRIOS : STATI.slice(0, 4);
     var next = list[(list.indexOf(e[feld]) + 1) % list.length];
     var patch = {};
     patch[feld] = next;
@@ -657,7 +663,7 @@
 
   global.OPLStore = {
     BEREICHE: BEREICHE, PRIOS: PRIOS, STATI: STATI, FELD_NAMEN: FELD_NAMEN, istErledigt: istErledigt, statusNormalisieren: statusNormalisieren, VERANTWORTLICHKEITEN: VERANTWORTLICHKEITEN,
-    THEMEN: THEMEN, BAUGRUPPEN: BAUGRUPPEN, SEITEN: SEITEN, NACHARBEIT: NACHARBEIT, ZIEL_RELEASES: ZIEL_RELEASES, UNTERTHEMEN: UNTERTHEMEN, unterthemenVon: unterthemenVon, istThema: istThema, teamStandard: teamStandard, altesThemaInsTodo: altesThemaInsTodo,
+    THEMEN: THEMEN, BAUGRUPPEN: BAUGRUPPEN, BAUGRUPPE_ALT: BAUGRUPPE_ALT, PAARIG: PAARIG, VERANT_STANDARD: VERANT_STANDARD, SEITEN: SEITEN, NACHARBEIT: NACHARBEIT, ZIEL_RELEASES: ZIEL_RELEASES, UNTERTHEMEN: UNTERTHEMEN, unterthemenVon: unterthemenVon, istThema: istThema, teamStandard: teamStandard, altesThemaInsTodo: altesThemaInsTodo,
     state: state,
     load: load, subscribe: subscribe, onError: onError, onStatus: onStatus, isOnline: isOnline,
     add: add, update: update, updateNacheinander: updateNacheinander, remove: remove, cycle: cycle, byNr: byNr,

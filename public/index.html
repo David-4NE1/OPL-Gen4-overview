@@ -118,7 +118,6 @@
     <div id="fBereich" class="msel" data-alle="Bereich"></div>
     <div id="fThema" class="msel" data-alle="Thema"></div>
     <div id="fUnterthema" class="msel" data-alle="Unterthema"></div>
-    <div id="fTeam" class="msel" data-alle="Team (AD / Pre Series)"></div>
     <div id="fNacharbeit" class="msel" data-alle="Nacharbeit"></div>
     <div id="fErsteller" class="msel" data-alle="Ersteller"></div>
   </div>
@@ -188,14 +187,14 @@
       <label class="f-status"><span data-i18n>Status</span>
         <select name="status" id="fmStatus"></select>
       </label>
-      <label class="f-verant"><span data-i18n>Verantwortlicher</span>
+      <label class="f-verant"><span data-i18n>Verantwortlich (Person)</span>
         <input name="verantwortlicher" id="fmVerant" type="text" list="personen" placeholder="z. B. Thorsten Grelle" data-i18n-ph>
         <datalist id="personen"></datalist>
       </label>
       <label class="f-faellig"><span data-i18n>Bis wann</span>
         <input name="faellig" id="fmFaellig" type="date">
       </label>
-      <label class="f-team"><span data-i18n>Verantwortlichkeit</span>
+      <label class="f-team" hidden><span data-i18n>Verantwortlichkeit</span>
         <select name="verantwortlichkeit" id="fmTeam"></select>
       </label>
       <label class="f-baugruppe"><span data-i18n>Baugruppe</span>
