@@ -299,9 +299,9 @@
   }
 
   var PRIO_STYLE = { 'Hoch': S.PRIO_HOCH, 'Mittel': S.PRIO_MITTEL, 'Niedrig': S.PRIO_NIEDRIG };
-  var STATUS_STYLE = { 'Open': S.ST_OFFEN, 'Assigned': S.ST_ARBEIT, 'In Progress': S.ST_ARBEIT, 'In Review': S.ST_ARBEIT,
+  var STATUS_STYLE = { 'Open': S.ST_OFFEN, 'In Progress': S.ST_ARBEIT, 'In Review': S.ST_ARBEIT,
     'Closed': S.ST_ERLEDIGT, 'Canceled': S.ST_ERLEDIGT };
-  var STATI = ['Open', 'Assigned', 'In Progress', 'In Review', 'Closed', 'Canceled'];
+  var STATI = ['Open', 'In Progress', 'In Review', 'Closed', 'Canceled'];
   // Alte Werte (bis 11/2026) und Schreibvarianten beim Import akzeptieren
   var STATUS_ALT = { offen: 'Open', inarbeit: 'In Progress', erledigt: 'Closed', cancelled: 'Canceled', done: 'Closed' };
   function statusNormalisieren(v) {
@@ -494,7 +494,7 @@
         (opts.zielReleases ? validation('list', 'O' + first + ':O' + last, '"' + opts.zielReleases.join(',') + '"') : '') +
         // Unterthema (P) ohne Auswahlliste: Excel erlaubt dort hoechstens 255 Zeichen
         validation('list', 'D' + first + ':D' + last, '"Hoch,Mittel,Niedrig"') +
-        validation('list', 'G' + first + ':G' + last, '"Open,Assigned,In Progress,In Review,Closed,Canceled"') +
+        validation('list', 'G' + first + ':G' + last, '"Open,In Progress,In Review,Closed,Canceled"') +
         validation('list', 'L' + first + ':L' + last, '"Advanced Development,Pre Series"') +
         validation('list', 'B' + first + ':B' + last,
           '"' + (opts.bereiche || []).join(',') + '"') +
@@ -1102,11 +1102,11 @@
   }
 
   var VERANTWORTLICHKEITEN = ['Advanced Development', 'Pre Series'];
-  var BAUGRUPPEN = ['Kopf', 'Torso', 'Arm', 'Pelvis/Hüfte', 'Bein', 'Fuß', 'Übergreifend'];
+  var BAUGRUPPEN = ['Kopf', 'Torso', 'Arm', 'Pelvis/Hüfte', 'Beine', 'Übergreifend'];
   var NACHARBEIT = ['Re-Milling', 'Modification', 'Re-Milling + Modification'];
-  var ZIEL_RELEASES = ['4.1.1', '4.1.2', '4.1.3', '4.2.0'];
+  var ZIEL_RELEASES = ['4.1.1', '4.1.2', '4.1.3', '4.1.4', '4.2.0'];
   var ALIAS_TEAM = { ad: 'Advanced Development', advdev: 'Advanced Development', ps: 'Pre Series', vorserie: 'Pre Series', preserie: 'Pre Series' };
-  var ALIAS_BAUGRUPPE = { pelvis: 'Pelvis/Hüfte', huefte: 'Pelvis/Hüfte', hufte: 'Pelvis/Hüfte', fuss: 'Fuß', fus: 'Fuß', uebergreifend: 'Übergreifend', ubergreifend: 'Übergreifend', head: 'Kopf', leg: 'Bein', foot: 'Fuß' };
+  var ALIAS_BAUGRUPPE = { pelvis: 'Pelvis/Hüfte', huefte: 'Pelvis/Hüfte', hufte: 'Pelvis/Hüfte', fuss: 'Beine', fus: 'Beine', bein: 'Beine', beine: 'Beine', uebergreifend: 'Übergreifend', ubergreifend: 'Übergreifend', head: 'Kopf', leg: 'Beine', legs: 'Beine', foot: 'Beine', arme: 'Arm', arms: 'Arm' };
 
   // Vergleichsschluessel: klein, ohne Leer-/Sonderzeichen (Pre-Series = Pre Series = preseries)
   function schluesselVon(v) {

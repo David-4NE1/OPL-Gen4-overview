@@ -1281,6 +1281,39 @@ async function schemaSicherstellen(db) {
     ]);
     if (uebernommen.length) { try { await standErhoehen(db, true); } catch (e) { /* nur Hinweis */ } }
   }
+  // Einmalig (12/2026): neue Regeln auf die ganze OPL anwenden, jede Aenderung im Verlauf:
+  // Assigned → Open, Bein/Fuß → Beine, Verantwortliche nach Baugruppe, Seite Beidseitig.
+  const regelnV1 = await db.prepare("SELECT value FROM settings WHERE key = 'regeln_v1'").first();
+  if (!regelnV1) {
+    const jetzt = new Date().toISOString();
+    const wer = 'Automatik (Standardregeln)';
+    const stmts = [];
+    // Verlaufszeile + Aenderung fuer eine Bedingung
+    const regel = (feld, neuAusdruck, wo, werte = []) => {
+      stmts.push(db.prepare(`INSERT INTO changelog (nr, text, wann, wer)
+        SELECT nr, '${feld}: "' || COALESCE(${feld}, '') || '" → "' || ${neuAusdruck} || '"', ?, ? FROM entries WHERE ${wo}`)
+        .bind(...werte, jetzt, wer, ...werte));
+      stmts.push(db.prepare(`UPDATE entries SET ${feld} = ${neuAusdruck}, geaendert_am = ?, geaendert_von = ? WHERE ${wo}`)
+        .bind(...werte, jetzt, wer, ...werte));
+    };
+    regel('status', "'Open'", "status = 'Assigned'");
+    regel('baugruppe', "'Beine'", "baugruppe IN ('Bein', 'Fuß')");
+    for (const [bg, name] of Object.entries(VERANT_STANDARD)) {
+      // Platzhalter: erst Wert (fuer den Ausdruck), dann Baugruppe und Wert (fuer WHERE)
+      stmts.push(db.prepare(`INSERT INTO changelog (nr, text, wann, wer)
+        SELECT nr, 'verantwortlicher: "' || COALESCE(verantwortlicher, '') || '" → "' || ? || '"', ?, ?
+          FROM entries WHERE baugruppe = ? AND COALESCE(verantwortlicher, '') <> ?`).bind(name, jetzt, wer, bg, name));
+      stmts.push(db.prepare(`UPDATE entries SET verantwortlicher = ?, geaendert_am = ?, geaendert_von = ?
+        WHERE baugruppe = ? AND COALESCE(verantwortlicher, '') <> ?`).bind(name, jetzt, wer, bg, name));
+    }
+    regel('seite', "'Beidseitig'", "baugruppe IN ('Arm', 'Beine') AND COALESCE(seite, '') = ''");
+    stmts.push(db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('regeln_v1', ?)").bind(jetzt));
+    const res = await db.batch(stmts);
+    const n = res.filter((r, i) => i % 2 === 1 && i < res.length - 1).reduce((a, r) => a + ((r.meta && r.meta.changes) || 0), 0);
+    await db.prepare('INSERT INTO changelog (nr, text, wann, wer) VALUES (0, ?, ?, ?)')
+      .bind(`Standardregeln angewendet: ${n} Änderungen (Assigned → Open, Bein/Fuß → Beine, Verantwortliche nach Baugruppe, Seite Beidseitig)`, jetzt, 'Automatik').run();
+    if (n) { try { await standErhoehen(db, true); } catch (e) { /* nur Hinweis */ } }
+  }
   await db.prepare(`CREATE TABLE IF NOT EXISTS lastenheft_ziele (
     schluessel TEXT PRIMARY KEY, anforderung TEXT NOT NULL DEFAULT '', ziel TEXT NOT NULL DEFAULT '',
     geaendert_am TEXT NOT NULL DEFAULT '', geaendert_von TEXT NOT NULL DEFAULT '')`).run();
@@ -1306,16 +1339,25 @@ async function schemaSicherstellen(db) {
 }
 
 // Status-Workflow (muss zu store.js passen); Closed und Canceled = abgeschlossen
-const STATUS_LISTE = ['Open', 'Assigned', 'In Progress', 'In Review', 'Closed', 'Canceled'];
+const STATUS_LISTE = ['Open', 'In Progress', 'In Review', 'Closed', 'Canceled'];
 // Alte Werte (bis 11/2026) und Schreibvarianten
-const STATUS_ALT = { offen: 'Open', inarbeit: 'In Progress', erledigt: 'Closed', cancelled: 'Canceled', done: 'Closed' };
+// "Assigned" gibt es seit 12/2026 nicht mehr (Zuordnung steckt in der Person) → Open
+const STATUS_ALT = { offen: 'Open', inarbeit: 'In Progress', erledigt: 'Closed', cancelled: 'Canceled', done: 'Closed', assigned: 'Open', zugewiesen: 'Open' };
 function statusNormalisieren(v) {
   const k = String(v || '').toLowerCase().replace(/[^a-z]/g, '');
   return STATUS_LISTE.find(s => s.toLowerCase().replace(/[^a-z]/g, '') === k) || STATUS_ALT[k] || '';
 }
 
 // Ziel-Release je Punkt (feste Auswahl); abgeschlossene (Closed) Punkte ohne Angabe → 4.1.1
-const ZIEL_RELEASES = ['4.1.1', '4.1.2', '4.1.3', '4.2.0'];
+const ZIEL_RELEASES = ['4.1.1', '4.1.2', '4.1.3', '4.1.4', '4.2.0'];
+
+// Baugruppen (muss zu store.js passen): Bein und Fuß laufen unter "Beine"
+const BAUGRUPPEN_LISTE = ['Kopf', 'Torso', 'Arm', 'Pelvis/Hüfte', 'Beine', 'Übergreifend'];
+const BAUGRUPPE_ALT = { 'Bein': 'Beine', 'Fuß': 'Beine', 'Fuss': 'Beine' };
+// Paarige Baugruppen: Seite standardmaessig "Beidseitig"
+const PAARIG = ['Arm', 'Beine'];
+// Standard-Verantwortliche je Baugruppe (im Punkt von Hand aenderbar)
+const VERANT_STANDARD = { 'Arm': 'Jannik Göz', 'Beine': 'Marc Gunia', 'Torso': 'Hendrix Mortimore', 'Pelvis/Hüfte': 'Wilson Colin', 'Kopf': 'Marc Zinner' };
 const ZIEL_RELEASE_ERLEDIGT = '4.1.1';
 
 // Unterthemen je fester Kategorie (zweite Ebene); muss zu store.js passen
@@ -1349,7 +1391,8 @@ function normalize(e) {
   const PRIOS = ['Hoch','Mittel','Niedrig'];
   const STATI = STATUS_LISTE;
   const VERANTWORTLICHKEITEN = ['Advanced Development','Pre Series'];
-  const BAUGRUPPEN = ['Kopf','Torso','Arm','Pelvis/Hüfte','Bein','Fuß','Übergreifend'];
+  const BAUGRUPPEN = BAUGRUPPEN_LISTE;
+  const baugruppe = BAUGRUPPE_ALT[e.baugruppe] || (BAUGRUPPEN.includes(e.baugruppe) ? e.baugruppe : '');
   // Seite aus Sicht des Roboters
   const SEITEN = ['Links','Rechts','Beidseitig'];
   // Nacharbeit an bestehenden Teilen
@@ -1363,10 +1406,10 @@ function normalize(e) {
     bereich: BEREICHE.includes(e.bereich) ? e.bereich : BEREICHE[0],
     thema: e.thema || '',
     prio: PRIOS.includes(e.prio) ? e.prio : 'Mittel',
-    verantwortlicher: e.verantwortlicher || '',
+    verantwortlicher: String(e.verantwortlicher || '').trim() || VERANT_STANDARD[baugruppe] || '',
     verantwortlichkeit: VERANTWORTLICHKEITEN.includes(e.verantwortlichkeit) ? e.verantwortlichkeit : '',
-    baugruppe: BAUGRUPPEN.includes(e.baugruppe) ? e.baugruppe : '',
-    seite: SEITEN.includes(e.seite) ? e.seite : '',
+    baugruppe,
+    seite: SEITEN.includes(e.seite) ? e.seite : (PAARIG.includes(baugruppe) ? 'Beidseitig' : ''),
     nacharbeit: NACHARBEIT.includes(e.nacharbeit) ? e.nacharbeit : '',
     zielRelease,
     // nur gueltig, wenn es zum gewaehlten Thema gehoert (Themenwechsel leert es)

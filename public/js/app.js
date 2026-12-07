@@ -19,7 +19,7 @@
 
   // Auswahlfilter sind Listen (Mehrfachauswahl), leere Liste = alle
   var FILTER_FELDER = [['#fBereich', 'bereich'], ['#fThema', 'thema'], ['#fPrio', 'prio'], ['#fStatus', 'status'],
-    ['#fVerant', 'verant'], ['#fTeam', 'team'], ['#fBaugruppe', 'baugruppe'], ['#fNacharbeit', 'nacharbeit'],
+    ['#fVerant', 'verant'], ['#fBaugruppe', 'baugruppe'], ['#fNacharbeit', 'nacharbeit'],
     ['#fZielRelease', 'zielRelease'], ['#fUnterthema', 'unterthema'], ['#fErsteller', 'ersteller']];
   function leererFilter() {
     return { suche: '', bereich: [], thema: [], prio: [], status: [], verant: [], team: [], baugruppe: [], nacharbeit: [], zielRelease: [], unterthema: [], ersteller: [] };
@@ -27,7 +27,7 @@
   var filter = leererFilter();
 
   var PRIO_RANK = { 'Hoch': 0, 'Mittel': 1, 'Niedrig': 2 };
-  var STATUS_RANK = { 'Open': 0, 'Assigned': 1, 'In Progress': 2, 'In Review': 3, 'Closed': 4, 'Canceled': 5 };
+  var STATUS_RANK = { 'Open': 0, 'In Progress': 2, 'In Review': 3, 'Closed': 4, 'Canceled': 5 };
 
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
@@ -298,7 +298,7 @@
     FILTER_FELDER.forEach(function (ff) {
       var key = ff[1];
       filter[key].forEach(function (v) {
-        var anzeige = v === '(offen)' ? (key === 'thema' ? T('(nicht zugeordnet)') : T('(offen)')) : T(v);
+        var anzeige = v === '(offen)' ? (key === 'thema' ? T('(nicht zugeordnet)') : key === 'verant' ? T('(nicht zugewiesen)') : T('(offen)')) : T(v);
         l.push({ text: T(FILTER_NAMEN[key]) + ': ' + anzeige, weg: function () { filter[key] = filter[key].filter(function (x) { return x !== v; }); } });
       });
     });
@@ -382,7 +382,7 @@
     var nAuswahl = FILTER_FELDER.filter(function (f) { return filter[f[1]].length; }).length;
     $('#filterZahl').textContent = nAuswahl;
     $('#filterZahl').hidden = !nAuswahl;
-    var nMehr = ['bereich', 'thema', 'unterthema', 'team', 'nacharbeit', 'ersteller'].filter(function (k) { return filter[k].length; }).length;
+    var nMehr = ['bereich', 'thema', 'unterthema', 'nacharbeit', 'ersteller'].filter(function (k) { return filter[k].length; }).length;
     $('#mehrZahl').textContent = nMehr;
     $('#mehrZahl').hidden = !nMehr;
 
@@ -503,7 +503,8 @@
       { name: T('Meine Punkte'), meine: true },
       { name: T('Überfällig'), quick: 'ueberfaellig' },
       { name: T('Prio Hoch, offen'), quick: 'hoch' },
-      { name: T('Offen ohne Komponente'), quick: 'ohnekomp' }
+      { name: T('Offen ohne Komponente'), quick: 'ohnekomp' },
+      { name: T('Noch nicht zugewiesen'), filter: { verant: ['(offen)'] }, quick: 'offen' }
     ];
     var g1 = document.createElement('optgroup'); g1.label = T('Vorlagen');
     vorlagen.forEach(function (v, i) { g1.appendChild(new Option(v.name, 'v' + i)); });
@@ -735,9 +736,7 @@
     var meta = el('div', 'card__meta');
     meta.appendChild(chipBtn('chip--person' + (e.verantwortlicher ? '' : ' chip--none'), '👤 ' + (e.verantwortlicher || T('offen')),
       T('Person (verantwortlich)'), function () { oeffneEdit(e.nr, 'verant'); }));
-    meta.appendChild(chipBtn(e.verantwortlichkeit ? '' : 'chip--none',
-      (e.verantwortlichkeit === 'Advanced Development' ? 'AD' : e.verantwortlichkeit ? T(e.verantwortlichkeit) : T('Team offen')),
-      T('Team (Advanced Development / Pre Series)'), function () { oeffneEdit(e.nr, 'team'); }));
+    // Team (AD / Pre Series) wird nicht mehr angezeigt
     meta.appendChild(chipBtn(e.baugruppe ? '' : 'chip--none',
       '📍 ' + (e.baugruppe ? T(e.baugruppe) + (e.seite ? ' · ' + T(e.seite) : '') : T('Baugruppe offen')),
       T('Baugruppe'), function () { oeffneEdit(e.nr, 'baugruppe'); }));
@@ -807,7 +806,6 @@
     { feld: 'zielRelease', label: 'Ziel-Release' },
     { feld: 'prio', label: 'Prio' },
     { feld: 'verantwortlicher', label: 'Verantwortlicher' },
-    { feld: 'verantwortlichkeit', label: 'Verantwortlichkeit' },
     { feld: 'erstelltVon', label: 'Erstellt von' },
     { feld: 'faellig', label: 'Bis wann' },
     { feld: 'status', label: 'Status' },
@@ -861,7 +859,6 @@
       row.appendChild(tdP);
 
       row.appendChild(el('td', null, e.verantwortlicher || '–'));
-      row.appendChild(el('td', null, e.verantwortlichkeit ? T(e.verantwortlichkeit) : '–'));
       row.appendChild(el('td', 'td-ersteller', e.erstelltVon || '–'));
 
       var tdD = el('td', null, e.faellig ? Xlsx.ddmmyyyy(e.faellig) : '–');
@@ -1461,7 +1458,7 @@
     var namen = {};
     alle.forEach(function (e) { namen[e.verantwortlicher || '(offen)'] = true; });
     var liste = Object.keys(namen).sort();
-    mselOptionen('#fVerant', 'verant', liste.map(function (n) { return [n, T(n)]; }));
+    mselOptionen('#fVerant', 'verant', liste.map(function (n) { return [n, n === '(offen)' ? T('(nicht zugewiesen)') : T(n)]; }));
 
     var dl = $('#personen');
     dl.textContent = '';
@@ -1565,8 +1562,7 @@
     mselOptionen('#fBereich', 'bereich', Store.BEREICHE.map(function (b) { return [b, T(b)]; }));
     mselOptionen('#fPrio', 'prio', Store.PRIOS.map(function (p) { return [p, T(p)]; }));
     mselOptionen('#fStatus', 'status', Store.STATI.map(function (p) { return [p, T(p)]; }));
-    mselOptionen('#fTeam', 'team', Store.VERANTWORTLICHKEITEN.map(function (v) { return [v, T(v)]; })
-      .concat([['(offen)', T('(offen)')]]));
+    // Team (AD / Pre Series) ist ausgeblendet; die Werte bleiben gespeichert
     mselOptionen('#fBaugruppe', 'baugruppe', Store.BAUGRUPPEN.map(function (v) { return [v, T(v)]; })
       .concat([['(offen)', T('(offen)')]]));
     mselOptionen('#fNacharbeit', 'nacharbeit', [['Re-Milling', T('Re-Milling')], ['Modification', T('Modification')],
@@ -1659,7 +1655,13 @@
       sub.textContent = T(bereich);
       sub.hidden = false;
     } else {
-      sub.textContent = '#' + editNr + ' · ' + T(bereich);
+      var pe = Store.byNr(editNr);
+      var erst = pe && (pe.erstelltAm || pe.erstelltVon)
+        ? ' · ' + (pe.erstelltVon
+          ? T('Erstellt: {datum} von {name}', { datum: pe.erstelltAm ? Xlsx.ddmmyyyy(pe.erstelltAm) : '–', name: pe.erstelltVon })
+          : T('Erstellt: {datum}', { datum: Xlsx.ddmmyyyy(pe.erstelltAm) }))
+        : '';
+      sub.textContent = '#' + editNr + ' · ' + T(bereich) + erst;
       sub.hidden = false;
     }
   }
@@ -1685,7 +1687,8 @@
     $('#fmVerant').value = e ? e.verantwortlicher : (Store.state.user || '');
     $('#fmTeam').value = e ? e.verantwortlichkeit : einzigerFilter('team');
     $('#fmBaugruppe').value = e ? (e.baugruppe || '') : einzigerFilter('baugruppe');
-    $('#fmSeite').value = e ? (e.seite || '') : '';
+    $('#fmSeite').value = e ? (e.seite || '') : (Store.PAARIG.indexOf($('#fmBaugruppe').value) >= 0 ? 'Beidseitig' : '');
+    if (!e && Store.VERANT_STANDARD[$('#fmBaugruppe').value]) $('#fmVerant').value = Store.VERANT_STANDARD[$('#fmBaugruppe').value];
     $('#fmNacharbeit').value = e ? (e.nacharbeit || '') : '';
     $('#fmZielRelease').value = e ? (e.zielRelease || '') : einzigerFilter('zielRelease');
     $('#fmKomponenten').value = e ? (e.komponenten || '') : '';
@@ -3117,6 +3120,13 @@
       if (!$('#fmTeam').value) $('#fmTeam').value = Store.teamStandard($('#fmVerant').value);
     });
     $('#fmBereich').addEventListener('change', aktualisiereEditTitel);
+    // Baugruppe gewaehlt: Standard-Verantwortlichen eintragen (danach von Hand aenderbar),
+    // bei Arm/Beine Seite "Beidseitig" vorbelegen
+    $('#fmBaugruppe').addEventListener('change', function () {
+      var bg = $('#fmBaugruppe').value;
+      if (Store.VERANT_STANDARD[bg]) $('#fmVerant').value = Store.VERANT_STANDARD[bg];
+      if (Store.PAARIG.indexOf(bg) >= 0 && !$('#fmSeite').value) $('#fmSeite').value = 'Beidseitig';
+    });
 
     $('#fmBilder').addEventListener('change', function (ev) {
       var files = Array.prototype.slice.call(ev.target.files);
