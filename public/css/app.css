@@ -1238,3 +1238,12 @@ body:not([data-rolle="admin"]) .nur-admin { display: none !important; }
 :root[data-theme="dark"] .chip--status-closed { color: #9bd8a3; border-color: #2f5a35; }
 
 #content.is-kompakt .thumb { width: 40px; height: 40px; }
+
+/* Regeln / Standardwerte */
+.feldhinweis { display: block; margin-top: 4px; font-size: 12px; color: var(--ink-soft); }
+.feldhinweis[hidden] { display: none; }
+.feldhinweis.is-abweichend { color: #8a5a00; }
+.dialog--regeln { width: min(860px, calc(100vw - 32px)); }
+.regeln__titel { font-size: 14.5px; margin: 18px 0 8px; }
+.regeln__tab td { vertical-align: top; }
+.regeln__wann { color: var(--ink-soft); font-size: 13px; }

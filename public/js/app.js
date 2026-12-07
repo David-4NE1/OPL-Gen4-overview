@@ -1299,6 +1299,96 @@
     return karte;
   }
 
+  /* ------------------------------------------------------- Regeln */
+
+  // Hinweis unter "Verantwortlich": Standard der Baugruppe und ob davon abgewichen wird
+  function verantHinweis() {
+    var h = $('#fmVerantHinweis');
+    if (!h) return;
+    var bg = $('#fmBaugruppe').value, std = Store.VERANT_STANDARD[bg], ist = $('#fmVerant').value.trim();
+    h.textContent = '';
+    h.classList.remove('is-abweichend');
+    if (!bg) { h.hidden = true; return; }
+    h.hidden = false;
+    if (!std) { h.textContent = T('ⓘ Für „{bg}“ gibt es keine Standard-Person – bitte von Hand eintragen.', { bg: T(bg) }); return; }
+    if (ist === std) h.textContent = T('ⓘ Standard für {bg}: {name}', { bg: T(bg), name: std });
+    else {
+      h.classList.add('is-abweichend');
+      h.textContent = T('✎ Abweichend vom Standard ({name} für {bg})', { bg: T(bg), name: std });
+    }
+  }
+
+  function regelnZeigen() {
+    var box = $('#regelnInhalt');
+    box.textContent = '';
+    var alle = Store.state.entries;
+    box.appendChild(el('p', 'hint', T('Diese Regeln setzen Werte automatisch vor. Alles bleibt im Punkt von Hand änderbar; jede Änderung steht im Verlauf des Punkts.')));
+
+    // 1. Standard-Verantwortliche
+    box.appendChild(el('h3', 'regeln__titel', T('Standard-Verantwortliche je Baugruppe')));
+    var t = el('table', 'aw-tab regeln__tab');
+    var hr = el('tr');
+    [T('Baugruppe'), T('Standard-Person'), T('Punkte'), T('davon abweichend')].forEach(function (x) { hr.appendChild(el('th', null, x)); });
+    var th = el('thead'); th.appendChild(hr); t.appendChild(th);
+    var tb = el('tbody');
+    Store.BAUGRUPPEN.forEach(function (bg) {
+      var std = Store.VERANT_STANDARD[bg] || '';
+      var punkte = alle.filter(function (e) { return e.baugruppe === bg; });
+      var abw = std ? punkte.filter(function (e) { return (e.verantwortlicher || '') !== std; }) : [];
+      var tr = el('tr');
+      tr.appendChild(el('td', 'aw-tab__name', T(bg)));
+      tr.appendChild(el('td', std ? null : 'aw-tab__leise', std || T('keine Vorbelegung')));
+      tr.appendChild(el('td', 'aw-tab__zahl', String(punkte.length)));
+      var td = el('td', 'aw-tab__zahl');
+      if (abw.length) {
+        var b = el('button', 'aw-zahl', String(abw.length));
+        b.type = 'button';
+        b.title = T('Diese Punkte als Karten anzeigen');
+        b.addEventListener('click', function () {
+          $('#dlgRegeln').close();
+          filter = leererFilter(); quick = null;
+          filter.baugruppe = [bg];
+          var namen = {}; abw.forEach(function (e) { namen[e.verantwortlicher || '(offen)'] = true; });
+          filter.verant = Object.keys(namen);
+          wechsleAnsicht('karten');
+        });
+        td.appendChild(b);
+      } else td.appendChild(el('span', 'aw-null', std ? '0' : '–'));
+      tr.appendChild(td);
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    box.appendChild(t);
+
+    // 2. Weitere Regeln: was, welcher Wert, wann
+    box.appendChild(el('h3', 'regeln__titel', T('Wann greift welche Regel?')));
+    var r = el('table', 'aw-tab regeln__tab');
+    var hr2 = el('tr');
+    [T('Regel'), T('Wert'), T('Greift wann')].forEach(function (x) { hr2.appendChild(el('th', null, x)); });
+    var th2 = el('thead'); th2.appendChild(hr2); r.appendChild(th2);
+    var tb2 = el('tbody');
+    [
+      [T('Verantwortlich nach Baugruppe'), T('siehe Tabelle oben'),
+        T('Beim Wählen der Baugruppe im Punkt (überschreibt das Feld, danach von Hand änderbar) · neue Punkte und Excel-Import ohne Person · einmalig am 07.12.2026 für alle Punkte der OPL')],
+      [T('Seite'), T('Beidseitig (bei Arm und Beine)'), T('Neue Punkte, Wählen der Baugruppe und Excel-Import, solange keine Seite angegeben ist')],
+      [T('Nacharbeit am Teil'), T('– keine –'), T('Neue Punkte')],
+      [T('Status'), 'Open', T('Neue Punkte · „Assigned“ gibt es nicht mehr und wird zu Open (seit 07.12.2026)')],
+      [T('Ziel-Release'), '4.1.1', T('Beim Speichern eines Punkts mit Status Closed ohne Ziel-Release')],
+      [T('Baugruppe'), T('Beine'), T('Bein und Fuß laufen unter „Beine“ (auch im Excel-Import)')],
+      [T('Ersteller'), T('angemeldete Person'), T('Beim Anlegen eines Punkts · beim Excel-Import „Name (Excel-Import)“')],
+      [T('Status/Prio ändern'), T('Auswahlmenü'), T('Klick auf den Chip in der Karte; danach unten „Rückgängig“')]
+    ].forEach(function (z) {
+      var tr = el('tr');
+      tr.appendChild(el('td', 'aw-tab__name', z[0]));
+      tr.appendChild(el('td', null, z[1]));
+      tr.appendChild(el('td', 'regeln__wann', z[2]));
+      tb2.appendChild(tr);
+    });
+    r.appendChild(tb2);
+    box.appendChild(r);
+    $('#dlgRegeln').showModal();
+  }
+
   /* ------------------------------------------------ Roadmap-Band */
 
   // Ziel-Releases als Ringe (Anteil Closed/Canceled) mit Zieltermin und Status
@@ -1689,6 +1779,7 @@
     $('#fmBaugruppe').value = e ? (e.baugruppe || '') : einzigerFilter('baugruppe');
     $('#fmSeite').value = e ? (e.seite || '') : (Store.PAARIG.indexOf($('#fmBaugruppe').value) >= 0 ? 'Beidseitig' : '');
     if (!e && Store.VERANT_STANDARD[$('#fmBaugruppe').value]) $('#fmVerant').value = Store.VERANT_STANDARD[$('#fmBaugruppe').value];
+    verantHinweis();
     $('#fmNacharbeit').value = e ? (e.nacharbeit || '') : '';
     $('#fmZielRelease').value = e ? (e.zielRelease || '') : einzigerFilter('zielRelease');
     $('#fmKomponenten').value = e ? (e.komponenten || '') : '';
@@ -3126,7 +3217,10 @@
       var bg = $('#fmBaugruppe').value;
       if (Store.VERANT_STANDARD[bg]) $('#fmVerant').value = Store.VERANT_STANDARD[bg];
       if (Store.PAARIG.indexOf(bg) >= 0 && !$('#fmSeite').value) $('#fmSeite').value = 'Beidseitig';
+      verantHinweis();
     });
+    $('#fmVerant').addEventListener('input', verantHinweis);
+    $('#btnRegeln').addEventListener('click', regelnZeigen);
 
     $('#fmBilder').addEventListener('change', function (ev) {
       var files = Array.prototype.slice.call(ev.target.files);
