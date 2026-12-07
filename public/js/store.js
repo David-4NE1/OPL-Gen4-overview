@@ -72,6 +72,25 @@
   var PAARIG = ['Arm', 'Beine'];
   // Standard-Verantwortliche je Baugruppe (muss zu worker/index.js passen)
   var VERANT_STANDARD = { 'Arm': 'Jannik Göz', 'Beine': 'Marc Gunia', 'Torso': 'Hendrix Mortimore', 'Pelvis/Hüfte': 'Wilson Colin', 'Kopf': 'Marc Zinner' };
+  // Regeln fuer Standardwerte (vom Server: GET /api/regeln; Admins aendern sie im Tool).
+  // Bis zum Laden gilt dieser Stand (wie REGELN_STANDARD im Worker).
+  var regeln = {
+    personen: [
+      { baugruppe: 'Übergreifend', feld: 'thema', wert: 'Montage & Service', person: 'Marc Zinner' },
+      { baugruppe: 'Übergreifend', feld: 'bereich', wert: 'Montage/Fertigung', person: 'Marc Zinner' }
+    ].concat(Object.keys(VERANT_STANDARD).map(function (bg) { return { baugruppe: bg, feld: '', wert: '', person: VERANT_STANDARD[bg] }; })),
+    zielRelease: '4.1.3',
+    seite: 'Beidseitig'
+  };
+  function setRegeln(r) { if (r && Array.isArray(r.personen)) regeln = r; }
+  function getRegeln() { return regeln; }
+  // Passende Personen-Regel: Regeln mit Bedingung (Bereich/Thema) zuerst, dann die allgemeine
+  function standardRegel(e) {
+    var l = regeln.personen || [];
+    function passt(x) { return x.baugruppe === e.baugruppe && (!x.feld || e[x.feld] === x.wert); }
+    return l.filter(function (x) { return x.feld && passt(x); })[0] || l.filter(function (x) { return !x.feld && passt(x); })[0] || null;
+  }
+  function standardPerson(e) { var r = standardRegel(e); return r ? r.person : ''; }
   // Seite aus Sicht des Roboters (fuer paarige Baugruppen wie Arm, Bein, Fuß)
   var SEITEN = ['Links', 'Rechts', 'Beidseitig'];
   // Nacharbeit an bestehenden Teilen
@@ -165,10 +184,10 @@
       bereich: BEREICHE.indexOf(e.bereich) >= 0 ? e.bereich : BEREICHE[0],
       thema: e.thema || '',
       prio: PRIOS.indexOf(e.prio) >= 0 ? e.prio : 'Mittel',
-      verantwortlicher: String(e.verantwortlicher || '').trim() || VERANT_STANDARD[bg] || '',
+      verantwortlicher: String(e.verantwortlicher || '').trim() || standardPerson({ baugruppe: bg, bereich: e.bereich, thema: e.thema }) || '',
       verantwortlichkeit: VERANTWORTLICHKEITEN.indexOf(e.verantwortlichkeit) >= 0 ? e.verantwortlichkeit : '',
       baugruppe: bg,
-      seite: SEITEN.indexOf(e.seite) >= 0 ? e.seite : (PAARIG.indexOf(bg) >= 0 ? 'Beidseitig' : ''),
+      seite: SEITEN.indexOf(e.seite) >= 0 ? e.seite : (PAARIG.indexOf(bg) >= 0 ? (regeln.seite || '') : ''),
       nacharbeit: NACHARBEIT.indexOf(e.nacharbeit) >= 0 ? e.nacharbeit : '',
       zielRelease: ZIEL_RELEASES.indexOf(e.zielRelease) >= 0 ? e.zielRelease
         : (statusNormalisieren(e.status) === 'Closed' ? ZIEL_RELEASE_ERLEDIGT : ''),
@@ -663,7 +682,7 @@
 
   global.OPLStore = {
     BEREICHE: BEREICHE, PRIOS: PRIOS, STATI: STATI, FELD_NAMEN: FELD_NAMEN, istErledigt: istErledigt, statusNormalisieren: statusNormalisieren, VERANTWORTLICHKEITEN: VERANTWORTLICHKEITEN,
-    THEMEN: THEMEN, BAUGRUPPEN: BAUGRUPPEN, BAUGRUPPE_ALT: BAUGRUPPE_ALT, PAARIG: PAARIG, VERANT_STANDARD: VERANT_STANDARD, SEITEN: SEITEN, NACHARBEIT: NACHARBEIT, ZIEL_RELEASES: ZIEL_RELEASES, UNTERTHEMEN: UNTERTHEMEN, unterthemenVon: unterthemenVon, istThema: istThema, teamStandard: teamStandard, altesThemaInsTodo: altesThemaInsTodo,
+    THEMEN: THEMEN, BAUGRUPPEN: BAUGRUPPEN, BAUGRUPPE_ALT: BAUGRUPPE_ALT, PAARIG: PAARIG, VERANT_STANDARD: VERANT_STANDARD, setRegeln: setRegeln, getRegeln: getRegeln, standardRegel: standardRegel, standardPerson: standardPerson, SEITEN: SEITEN, NACHARBEIT: NACHARBEIT, ZIEL_RELEASES: ZIEL_RELEASES, UNTERTHEMEN: UNTERTHEMEN, unterthemenVon: unterthemenVon, istThema: istThema, teamStandard: teamStandard, altesThemaInsTodo: altesThemaInsTodo,
     state: state,
     load: load, subscribe: subscribe, onError: onError, onStatus: onStatus, isOnline: isOnline,
     add: add, update: update, updateNacheinander: updateNacheinander, remove: remove, cycle: cycle, byNr: byNr,

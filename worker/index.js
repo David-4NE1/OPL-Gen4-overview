@@ -325,6 +325,35 @@ async function handleAPI(url, method, request, env) {
 
   const db = env.DB;
   await schemaSicherstellen(db);
+  aktuelleRegeln = await regelnLaden(db);
+
+  // Regeln fuer Standardwerte: lesen alle, aendern nur Admins
+  if (path === '/api/regeln' && method === 'GET') {
+    return json(aktuelleRegeln);
+  }
+  if (path === '/api/regeln' && method === 'PUT') {
+    if (!darf(sitzung, 'admin')) return keinRecht('admin');
+    const { regeln, fehler } = regelnPruefen(await request.json());
+    if (fehler.length) return json({ error: fehler.join('; ') }, 400);
+    const jetzt = new Date().toISOString();
+    const text = 'Regeln geändert: ' + regeln.personen.map(x => `${x.baugruppe}${x.feld ? ' + ' + x.wert : ''} → ${x.person}`).join(', ') +
+      ` · Ziel-Release neu: ${regeln.zielRelease || '–'} · Seite Arm/Beine: ${regeln.seite || '–'}`;
+    await db.batch([
+      db.prepare("INSERT INTO settings (key, value) VALUES ('regeln', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(regeln)),
+      db.prepare('INSERT INTO changelog (nr, text, wann, wer) VALUES (0, ?, ?, ?)').bind(text, jetzt, sitzung.name)
+    ]);
+    aktuelleRegeln = regeln;
+    await standErhoehen(db, false);
+    return json(regeln);
+  }
+  if (path === '/api/regeln/anwenden' && method === 'POST') {
+    if (!darf(sitzung, 'admin')) return keinRecht('admin');
+    const n = await regelnAnwenden(db, aktuelleRegeln, sitzung.name + ' (Regeln angewendet)');
+    await db.prepare('INSERT INTO changelog (nr, text, wann, wer) VALUES (0, ?, ?, ?)')
+      .bind(`Regeln auf bestehende Punkte angewendet: ${n} Punkte geändert`, new Date().toISOString(), sitzung.name).run();
+    if (n) await standErhoehen(db, true);
+    return json({ ok: true, geaendert: n });
+  }
 
   // GET /api/stand – das Frontend fragt hier alle paar Sekunden nach, ob sich
   // etwas geaendert hat, und laedt die volle Liste nur bei Bedarf. Das haelt
@@ -1314,6 +1343,24 @@ async function schemaSicherstellen(db) {
       .bind(`Standardregeln angewendet: ${n} Änderungen (Assigned → Open, Bein/Fuß → Beine, Verantwortliche nach Baugruppe, Seite Beidseitig)`, jetzt, 'Automatik').run();
     if (n) { try { await standErhoehen(db, true); } catch (e) { /* nur Hinweis */ } }
   }
+  // Einmalig (12/2026): Übergreifend + Montage (Thema "Montage & Service" oder Bereich
+  // "Montage/Fertigung") → Marc Zinner, mit Verlaufseintrag
+  const regelnV2 = await db.prepare("SELECT value FROM settings WHERE key = 'regeln_v2'").first();
+  if (!regelnV2) {
+    const jetzt = new Date().toISOString();
+    const wo = "baugruppe = 'Übergreifend' AND (thema = 'Montage & Service' OR bereich = 'Montage/Fertigung') AND COALESCE(verantwortlicher, '') <> 'Marc Zinner'";
+    const res = await db.batch([
+      db.prepare(`INSERT INTO changelog (nr, text, wann, wer) SELECT nr, 'verantwortlicher: "' || COALESCE(verantwortlicher, '') || '" → "Marc Zinner"', ?, 'Automatik (Standardregeln)' FROM entries WHERE ${wo}`).bind(jetzt),
+      db.prepare(`UPDATE entries SET verantwortlicher = 'Marc Zinner', geaendert_am = ?, geaendert_von = 'Automatik (Standardregeln)' WHERE ${wo}`).bind(jetzt),
+      db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('regeln_v2', ?)").bind(jetzt)
+    ]);
+    const n = (res[1].meta && res[1].meta.changes) || 0;
+    if (n) {
+      await db.prepare('INSERT INTO changelog (nr, text, wann, wer) VALUES (0, ?, ?, ?)')
+        .bind(`Standardregel angewendet: Übergreifend + Montage → Marc Zinner (${n} Punkte)`, jetzt, 'Automatik').run();
+      try { await standErhoehen(db, true); } catch (e) { /* nur Hinweis */ }
+    }
+  }
   await db.prepare(`CREATE TABLE IF NOT EXISTS lastenheft_ziele (
     schluessel TEXT PRIMARY KEY, anforderung TEXT NOT NULL DEFAULT '', ziel TEXT NOT NULL DEFAULT '',
     geaendert_am TEXT NOT NULL DEFAULT '', geaendert_von TEXT NOT NULL DEFAULT '')`).run();
@@ -1358,6 +1405,76 @@ const BAUGRUPPE_ALT = { 'Bein': 'Beine', 'Fuß': 'Beine', 'Fuss': 'Beine' };
 const PAARIG = ['Arm', 'Beine'];
 // Standard-Verantwortliche je Baugruppe (im Punkt von Hand aenderbar)
 const VERANT_STANDARD = { 'Arm': 'Jannik Göz', 'Beine': 'Marc Gunia', 'Torso': 'Hendrix Mortimore', 'Pelvis/Hüfte': 'Wilson Colin', 'Kopf': 'Marc Zinner' };
+const BEREICHE_LISTE = ['Hardware/Mechanik', 'Elektrik/Elektronik', 'Simulation/Berechnung', 'Montage/Fertigung', 'Design', 'Software', 'Advanced Development'];
+
+// Regeln fuer Standardwerte (Admins aendern sie im Tool; gespeichert in settings.regeln).
+// personen: erste passende Regel gewinnt, Regeln mit Bedingung (Bereich/Thema) vor allgemeinen.
+const REGELN_STANDARD = {
+  personen: [
+    { baugruppe: 'Übergreifend', feld: 'thema', wert: 'Montage & Service', person: 'Marc Zinner' },
+    { baugruppe: 'Übergreifend', feld: 'bereich', wert: 'Montage/Fertigung', person: 'Marc Zinner' },
+    ...Object.entries(VERANT_STANDARD).map(([baugruppe, person]) => ({ baugruppe, feld: '', wert: '', person }))
+  ],
+  zielRelease: '4.1.3',  // Vorbelegung fuer neue Punkte
+  seite: 'Beidseitig'    // Vorbelegung bei Arm/Beine
+};
+let aktuelleRegeln = REGELN_STANDARD;
+
+function regelnPruefen(r) {
+  const fehler = [];
+  const themen = Object.keys(UNTERTHEMEN);
+  const personen = (Array.isArray(r && r.personen) ? r.personen : []).slice(0, 60).map(x => ({
+    baugruppe: String(x.baugruppe || ''), feld: String(x.feld || ''), wert: String(x.wert || ''), person: String(x.person || '').trim().slice(0, 80)
+  })).filter(x => x.person);
+  personen.forEach((x, i) => {
+    if (!BAUGRUPPEN_LISTE.includes(x.baugruppe)) fehler.push(`Regel ${i + 1}: Baugruppe "${x.baugruppe}" unbekannt`);
+    if (!['', 'bereich', 'thema'].includes(x.feld)) fehler.push(`Regel ${i + 1}: Bedingung unbekannt`);
+    if (x.feld === 'bereich' && !BEREICHE_LISTE.includes(x.wert)) fehler.push(`Regel ${i + 1}: Bereich "${x.wert}" unbekannt`);
+    if (x.feld === 'thema' && !themen.includes(x.wert)) fehler.push(`Regel ${i + 1}: Thema "${x.wert}" unbekannt`);
+    if (!x.feld) x.wert = '';
+  });
+  const zielRelease = ZIEL_RELEASES.includes(r && r.zielRelease) ? r.zielRelease : '';
+  const seite = ['Links', 'Rechts', 'Beidseitig'].includes(r && r.seite) ? r.seite : '';
+  return { regeln: { personen, zielRelease, seite }, fehler };
+}
+
+async function regelnLaden(db) {
+  try {
+    const row = await db.prepare("SELECT value FROM settings WHERE key = 'regeln'").first();
+    if (row && row.value) {
+      const { regeln, fehler } = regelnPruefen(JSON.parse(row.value));
+      if (!fehler.length) return regeln;
+    }
+  } catch (e) { /* Standard nehmen */ }
+  return REGELN_STANDARD;
+}
+
+// Passende Personen-Regel fuer einen Punkt (Bedingungen zuerst)
+function standardRegel(regeln, e) {
+  const l = (regeln && regeln.personen) || [];
+  const passt = x => x.baugruppe === e.baugruppe && (!x.feld || e[x.feld] === x.wert);
+  return l.find(x => x.feld && passt(x)) || l.find(x => !x.feld && passt(x)) || null;
+}
+function standardPerson(regeln, e) {
+  const r = standardRegel(regeln, e);
+  return r ? r.person : '';
+}
+
+// Personen-Regeln auf alle Punkte anwenden (jede Aenderung im Verlauf)
+async function regelnAnwenden(db, regeln, wer) {
+  const { results } = await db.prepare('SELECT nr, baugruppe, bereich, thema, verantwortlicher FROM entries').all();
+  const jetzt = new Date().toISOString();
+  const stmts = [];
+  for (const e of results) {
+    const soll = standardPerson(regeln, e);
+    if (!soll || (e.verantwortlicher || '') === soll) continue;
+    stmts.push(db.prepare('INSERT INTO changelog (nr, text, wann, wer) VALUES (?, ?, ?, ?)')
+      .bind(e.nr, `verantwortlicher: "${e.verantwortlicher || ''}" → "${soll}"`, jetzt, wer));
+    stmts.push(db.prepare('UPDATE entries SET verantwortlicher = ?, geaendert_am = ?, geaendert_von = ? WHERE nr = ?').bind(soll, jetzt, wer, e.nr));
+  }
+  for (let i = 0; i < stmts.length; i += 90) await db.batch(stmts.slice(i, i + 90));
+  return stmts.length / 2;
+}
 const ZIEL_RELEASE_ERLEDIGT = '4.1.1';
 
 // Unterthemen je fester Kategorie (zweite Ebene); muss zu store.js passen
@@ -1406,10 +1523,10 @@ function normalize(e) {
     bereich: BEREICHE.includes(e.bereich) ? e.bereich : BEREICHE[0],
     thema: e.thema || '',
     prio: PRIOS.includes(e.prio) ? e.prio : 'Mittel',
-    verantwortlicher: String(e.verantwortlicher || '').trim() || VERANT_STANDARD[baugruppe] || '',
+    verantwortlicher: String(e.verantwortlicher || '').trim() || standardPerson(aktuelleRegeln, { baugruppe, bereich: e.bereich, thema: e.thema }) || '',
     verantwortlichkeit: VERANTWORTLICHKEITEN.includes(e.verantwortlichkeit) ? e.verantwortlichkeit : '',
     baugruppe,
-    seite: SEITEN.includes(e.seite) ? e.seite : (PAARIG.includes(baugruppe) ? 'Beidseitig' : ''),
+    seite: SEITEN.includes(e.seite) ? e.seite : (PAARIG.includes(baugruppe) ? (aktuelleRegeln.seite || '') : ''),
     nacharbeit: NACHARBEIT.includes(e.nacharbeit) ? e.nacharbeit : '',
     zielRelease,
     // nur gueltig, wenn es zum gewaehlten Thema gehoert (Themenwechsel leert es)

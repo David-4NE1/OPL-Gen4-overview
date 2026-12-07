@@ -22,7 +22,7 @@
     ['#fVerant', 'verant'], ['#fBaugruppe', 'baugruppe'], ['#fNacharbeit', 'nacharbeit'],
     ['#fZielRelease', 'zielRelease'], ['#fUnterthema', 'unterthema'], ['#fErsteller', 'ersteller']];
   function leererFilter() {
-    return { suche: '', bereich: [], thema: [], prio: [], status: [], verant: [], team: [], baugruppe: [], nacharbeit: [], zielRelease: [], unterthema: [], ersteller: [] };
+    return { suche: '', bereich: [], thema: [], prio: [], status: [], verant: [], team: [], baugruppe: [], nacharbeit: [], zielRelease: [], unterthema: [], ersteller: [], nurNr: null };
   }
   var filter = leererFilter();
 
@@ -269,6 +269,7 @@
     if (!trifft(filter.zielRelease, e.zielRelease || '(offen)')) return false;
     if (!trifft(filter.unterthema, e.unterthema || '(offen)')) return false;
     if (!trifft(filter.ersteller, erstellerBasis(e))) return false;
+    if (filter.nurNr && filter.nurNr.indexOf(e.nr) < 0) return false;
     // "Re-Milling + Modification" erscheint unter beiden Filterwerten
     if (filter.nacharbeit.length && !filter.nacharbeit.some(function (v) {
       return v === '(keine)' ? !e.nacharbeit : (e.nacharbeit || '').indexOf(v) >= 0;
@@ -303,6 +304,7 @@
       });
     });
     if (filter.suche) l.push({ text: T('Suche: "{v}"', { v: filter.suche }), weg: function () { filter.suche = ''; $('#suche').value = ''; } });
+    if (filter.nurNr) l.push({ text: T('Auswahl aus Regeln ({n} Punkte)', { n: filter.nurNr.length }), weg: function () { filter.nurNr = null; } });
     return l;
   }
 
@@ -311,7 +313,7 @@
   }
 
   function filterAktiv() {
-    return !!(filter.suche || quick || FILTER_FELDER.some(function (f) { return filter[f[1]].length; }));
+    return !!(filter.suche || quick || filter.nurNr || FILTER_FELDER.some(function (f) { return filter[f[1]].length; }));
   }
 
   // Vorbelegung fuer neue Karten: nur wenn genau ein Wert gefiltert ist
@@ -1302,10 +1304,22 @@
   /* ------------------------------------------------------- Regeln */
 
   // Hinweis unter "Verantwortlich": Standard der Baugruppe und ob davon abgewichen wird
+  var letzterStandard = '';
+  function formRegelDaten() {
+    return { baugruppe: $('#fmBaugruppe').value, bereich: $('#fmBereich').value, thema: $('#fmThema').value };
+  }
+  function regelnLaden(danach) {
+    fetch('/api/regeln', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (r) {
+      if (r) Store.setRegeln(r);
+      if (danach) danach();
+    }).catch(function () { if (danach) danach(); });
+  }
+
   function verantHinweis() {
     var h = $('#fmVerantHinweis');
     if (!h) return;
-    var bg = $('#fmBaugruppe').value, std = Store.VERANT_STANDARD[bg], ist = $('#fmVerant').value.trim();
+    var bg = $('#fmBaugruppe').value, regel = Store.standardRegel(formRegelDaten()), std = regel ? regel.person : '', ist = $('#fmVerant').value.trim();
+    if (regel && regel.feld) bg = T(bg) + ' + ' + T(regel.wert);
     h.textContent = '';
     h.classList.remove('is-abweichend');
     if (!bg) { h.hidden = true; return; }
@@ -1318,65 +1332,101 @@
     }
   }
 
+  var regelnEntwurf = null; // Admin bearbeitet: Kopie der Regeln
+
+  function regelBeschreibung(x) {
+    return T(x.baugruppe) + (x.feld ? ' + ' + (x.feld === 'bereich' ? T('Bereich') : T('Thema')) + ' „' + T(x.wert) + '“' : '');
+  }
+
+  function regelnFiltern(filterSetzen) {
+    $('#dlgRegeln').close();
+    filter = leererFilter(); quick = null;
+    filterSetzen();
+    $('#suche').value = '';
+    wechsleAnsicht('karten');
+  }
+
   function regelnZeigen() {
+    regelnLaden(function () { regelnAufbauen(); if (!$('#dlgRegeln').open) $('#dlgRegeln').showModal(); });
+  }
+
+  function regelnAufbauen() {
     var box = $('#regelnInhalt');
     box.textContent = '';
+    var r = Store.getRegeln();
+    var admin = Store.darf('admin');
     var alle = Store.state.entries;
     box.appendChild(el('p', 'hint', T('Diese Regeln setzen Werte automatisch vor. Alles bleibt im Punkt von Hand änderbar; jede Änderung steht im Verlauf des Punkts.')));
 
+    if (regelnEntwurf) { regelnEditor(box); return; }
+
     // 1. Standard-Verantwortliche
-    box.appendChild(el('h3', 'regeln__titel', T('Standard-Verantwortliche je Baugruppe')));
+    var kopf = el('div', 'regeln__kopf');
+    kopf.appendChild(el('h3', 'regeln__titel', T('Standard-Verantwortliche')));
+    if (admin) {
+      var bt = el('button', 'btn btn--ghost', T('✎ Regeln bearbeiten'));
+      bt.type = 'button';
+      bt.addEventListener('click', function () { regelnEntwurf = JSON.parse(JSON.stringify(r)); regelnAufbauen(); });
+      kopf.appendChild(bt);
+    }
+    box.appendChild(kopf);
     var t = el('table', 'aw-tab regeln__tab');
     var hr = el('tr');
-    [T('Baugruppe'), T('Standard-Person'), T('Punkte'), T('davon abweichend')].forEach(function (x) { hr.appendChild(el('th', null, x)); });
+    [T('Wenn'), T('dann Person'), T('Punkte'), T('davon abweichend')].forEach(function (x) { hr.appendChild(el('th', null, x)); });
     var th = el('thead'); th.appendChild(hr); t.appendChild(th);
     var tb = el('tbody');
-    Store.BAUGRUPPEN.forEach(function (bg) {
-      var std = Store.VERANT_STANDARD[bg] || '';
-      var punkte = alle.filter(function (e) { return e.baugruppe === bg; });
-      var abw = std ? punkte.filter(function (e) { return (e.verantwortlicher || '') !== std; }) : [];
-      var tr = el('tr');
-      tr.appendChild(el('td', 'aw-tab__name', T(bg)));
-      tr.appendChild(el('td', std ? null : 'aw-tab__leise', std || T('keine Vorbelegung')));
-      tr.appendChild(el('td', 'aw-tab__zahl', String(punkte.length)));
+    var zahlKnopf = function (n, titel, setzen) {
       var td = el('td', 'aw-tab__zahl');
-      if (abw.length) {
-        var b = el('button', 'aw-zahl', String(abw.length));
-        b.type = 'button';
-        b.title = T('Diese Punkte als Karten anzeigen');
-        b.addEventListener('click', function () {
-          $('#dlgRegeln').close();
-          filter = leererFilter(); quick = null;
-          filter.baugruppe = [bg];
-          var namen = {}; abw.forEach(function (e) { namen[e.verantwortlicher || '(offen)'] = true; });
-          filter.verant = Object.keys(namen);
-          wechsleAnsicht('karten');
-        });
-        td.appendChild(b);
-      } else td.appendChild(el('span', 'aw-null', std ? '0' : '–'));
-      tr.appendChild(td);
+      if (!n) { td.appendChild(el('span', 'aw-null', '0')); return td; }
+      var b = el('button', 'aw-zahl', String(n));
+      b.type = 'button';
+      b.title = titel;
+      b.addEventListener('click', function () { regelnFiltern(setzen); });
+      td.appendChild(b);
+      return td;
+    };
+    var zeile = function (beschr, person, punkte, regel) {
+      var abw = regel ? punkte.filter(function (e) { return (e.verantwortlicher || '') !== regel.person; }) : [];
+      var tr = el('tr');
+      tr.appendChild(el('td', 'aw-tab__name', beschr));
+      tr.appendChild(el('td', person ? null : 'aw-tab__leise', person || T('keine Vorbelegung')));
+      var nrs = punkte.map(function (e) { return e.nr; }), nrsAbw = abw.map(function (e) { return e.nr; });
+      tr.appendChild(zahlKnopf(punkte.length, T('Diese Punkte als Karten anzeigen'), function () { filter.nurNr = nrs; }));
+      tr.appendChild(regel ? zahlKnopf(abw.length, T('Abweichende Punkte als Karten anzeigen'), function () { filter.nurNr = nrsAbw; })
+        : el('td', 'aw-tab__zahl aw-null', '–'));
       tb.appendChild(tr);
+    };
+    // jede Regel mit den Punkten, fuer die sie greift
+    (r.personen || []).forEach(function (x) {
+      zeile(regelBeschreibung(x), x.person, alle.filter(function (e) { return Store.standardRegel(e) === x; }), x);
+    });
+    // Baugruppen ohne Regel
+    Store.BAUGRUPPEN.forEach(function (bg) {
+      var ohne = alle.filter(function (e) { return e.baugruppe === bg && !Store.standardRegel(e); });
+      if (ohne.length || !(r.personen || []).some(function (x) { return x.baugruppe === bg; })) {
+        zeile(T(bg) + (r.personen.some(function (x) { return x.baugruppe === bg; }) ? ' (' + T('sonst') + ')' : ''), '', ohne, null);
+      }
     });
     t.appendChild(tb);
     box.appendChild(t);
 
-    // 2. Weitere Regeln: was, welcher Wert, wann
+    // 2. Wann greift welche Regel?
     box.appendChild(el('h3', 'regeln__titel', T('Wann greift welche Regel?')));
-    var r = el('table', 'aw-tab regeln__tab');
+    var rt = el('table', 'aw-tab regeln__tab');
     var hr2 = el('tr');
     [T('Regel'), T('Wert'), T('Greift wann')].forEach(function (x) { hr2.appendChild(el('th', null, x)); });
-    var th2 = el('thead'); th2.appendChild(hr2); r.appendChild(th2);
+    var th2 = el('thead'); th2.appendChild(hr2); rt.appendChild(th2);
     var tb2 = el('tbody');
     [
-      [T('Verantwortlich nach Baugruppe'), T('siehe Tabelle oben'),
-        T('Beim Wählen der Baugruppe im Punkt (überschreibt das Feld, danach von Hand änderbar) · neue Punkte und Excel-Import ohne Person · einmalig am 07.12.2026 für alle Punkte der OPL')],
-      [T('Seite'), T('Beidseitig (bei Arm und Beine)'), T('Neue Punkte, Wählen der Baugruppe und Excel-Import, solange keine Seite angegeben ist')],
+      [T('Verantwortlich'), T('siehe Tabelle oben'),
+        T('Beim Wählen der Baugruppe im Punkt (überschreibt das Feld, danach von Hand änderbar); Bereich/Thema ändern die Person nur, solange sie noch dem Standard entspricht · neue Punkte und Excel-Import ohne Person · Admin: „Auf bestehende Punkte anwenden“')],
+      [T('Ziel-Release'), r.zielRelease || T('– offen –'), T('Vorbelegung bei neuen Punkten')],
+      [T('Ziel-Release'), '4.1.1', T('Beim Speichern eines Punkts mit Status Closed ohne Ziel-Release')],
+      [T('Seite'), (r.seite ? T(r.seite) : '–') + ' (' + T('bei Arm und Beine') + ')', T('Neue Punkte, Wählen der Baugruppe und Excel-Import, solange keine Seite angegeben ist')],
       [T('Nacharbeit am Teil'), T('– keine –'), T('Neue Punkte')],
       [T('Status'), 'Open', T('Neue Punkte · „Assigned“ gibt es nicht mehr und wird zu Open (seit 07.12.2026)')],
-      [T('Ziel-Release'), '4.1.1', T('Beim Speichern eines Punkts mit Status Closed ohne Ziel-Release')],
       [T('Baugruppe'), T('Beine'), T('Bein und Fuß laufen unter „Beine“ (auch im Excel-Import)')],
-      [T('Ersteller'), T('angemeldete Person'), T('Beim Anlegen eines Punkts · beim Excel-Import „Name (Excel-Import)“')],
-      [T('Status/Prio ändern'), T('Auswahlmenü'), T('Klick auf den Chip in der Karte; danach unten „Rückgängig“')]
+      [T('Ersteller'), T('angemeldete Person'), T('Beim Anlegen eines Punkts · beim Excel-Import „Name (Excel-Import)“')]
     ].forEach(function (z) {
       var tr = el('tr');
       tr.appendChild(el('td', 'aw-tab__name', z[0]));
@@ -1384,9 +1434,95 @@
       tr.appendChild(el('td', 'regeln__wann', z[2]));
       tb2.appendChild(tr);
     });
-    r.appendChild(tb2);
-    box.appendChild(r);
-    $('#dlgRegeln').showModal();
+    rt.appendChild(tb2);
+    box.appendChild(rt);
+  }
+
+  // Admin: Regeln per Auswahlmenue bearbeiten
+  function regelnEditor(box) {
+    var r = regelnEntwurf;
+    box.appendChild(el('h3', 'regeln__titel', T('Standard-Verantwortliche bearbeiten')));
+    box.appendChild(el('p', 'regeln__wann', T('Erste passende Regel gewinnt; Regeln mit Bedingung (Bereich/Thema) gehen den allgemeinen vor.')));
+    var t = el('table', 'aw-tab regeln__tab regeln__edit');
+    var hr = el('tr');
+    [T('Baugruppe'), T('Bedingung'), T('Wert'), T('Person'), ''].forEach(function (x) { hr.appendChild(el('th', null, x)); });
+    var th = el('thead'); th.appendChild(hr); t.appendChild(th);
+    var tb = el('tbody');
+    var auswahl = function (werte, aktuell, anzeigen, onChange) {
+      var s2 = el('select', 'select');
+      werte.forEach(function (w) { s2.appendChild(new Option(anzeigen(w), w)); });
+      s2.value = aktuell;
+      s2.addEventListener('change', function () { onChange(s2.value); });
+      return s2;
+    };
+    r.personen.forEach(function (x, i) {
+      var tr = el('tr');
+      var td1 = el('td'); td1.appendChild(auswahl(Store.BAUGRUPPEN, x.baugruppe, T, function (v) { x.baugruppe = v; })); tr.appendChild(td1);
+      var td2 = el('td'); td2.appendChild(auswahl(['', 'bereich', 'thema'], x.feld || '', function (w) {
+        return w === 'bereich' ? T('Bereich ist') : w === 'thema' ? T('Thema ist') : T('– immer –');
+      }, function (v) { x.feld = v; x.wert = v === 'bereich' ? Store.BEREICHE[0] : v === 'thema' ? Store.THEMEN[0] : ''; regelnAufbauen(); }));
+      tr.appendChild(td2);
+      var td3 = el('td');
+      if (x.feld) td3.appendChild(auswahl(x.feld === 'bereich' ? Store.BEREICHE : Store.THEMEN, x.wert, T, function (v) { x.wert = v; }));
+      else td3.appendChild(el('span', 'aw-tab__leise', '–'));
+      tr.appendChild(td3);
+      var td4 = el('td');
+      var inp = el('input', 'select');
+      inp.type = 'text'; inp.value = x.person; inp.setAttribute('list', 'personen'); inp.placeholder = T('Name');
+      inp.addEventListener('input', function () { x.person = inp.value; });
+      td4.appendChild(inp); tr.appendChild(td4);
+      var td5 = el('td');
+      var del = el('button', 'btn btn--ghost', '✕');
+      del.type = 'button'; del.title = T('Regel löschen');
+      del.addEventListener('click', function () { r.personen.splice(i, 1); regelnAufbauen(); });
+      td5.appendChild(del); tr.appendChild(td5);
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    box.appendChild(t);
+    var plus = el('button', 'btn btn--ghost', T('+ Regel hinzufügen'));
+    plus.type = 'button';
+    plus.addEventListener('click', function () { r.personen.push({ baugruppe: Store.BAUGRUPPEN[0], feld: '', wert: '', person: '' }); regelnAufbauen(); });
+    box.appendChild(plus);
+
+    box.appendChild(el('h3', 'regeln__titel', T('Weitere Standardwerte')));
+    var g = el('div', 'regeln__felder');
+    var lab1 = el('label', null); lab1.appendChild(el('span', null, T('Ziel-Release für neue Punkte')));
+    lab1.appendChild(auswahl([''].concat(Store.ZIEL_RELEASES), r.zielRelease || '', function (w) { return w || T('– offen –'); }, function (v) { r.zielRelease = v; }));
+    var lab2 = el('label', null); lab2.appendChild(el('span', null, T('Seite bei Arm und Beine')));
+    lab2.appendChild(auswahl([''].concat(Store.SEITEN), r.seite || '', function (w) { return w ? T(w) : '–'; }, function (v) { r.seite = v; }));
+    g.appendChild(lab1); g.appendChild(lab2);
+    box.appendChild(g);
+
+    var leiste = el('div', 'regeln__leiste');
+    var abbr = el('button', 'btn btn--ghost', T('Abbrechen'));
+    abbr.type = 'button';
+    abbr.addEventListener('click', function () { regelnEntwurf = null; regelnAufbauen(); });
+    var speichern = function (anwenden) {
+      fetch('/api/regeln', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r) })
+        .then(function (res) { return res.json().then(function (d) { if (!res.ok) throw new Error(d.error || 'HTTP ' + res.status); return d; }); })
+        .then(function (d) {
+          Store.setRegeln(d);
+          regelnEntwurf = null;
+          if (!anwenden) { toast(T('Regeln gespeichert')); regelnAufbauen(); return; }
+          return fetch('/api/regeln/anwenden', { method: 'POST' }).then(function (res) { return res.json(); }).then(function (a) {
+            toast(T('Regeln gespeichert und angewendet: {n} Punkte geändert', { n: a.geaendert || 0 }));
+            regelnAufbauen();
+          });
+        })
+        .catch(function (err) { toast(T('Speichern fehlgeschlagen: {m}', { m: err.message }), true); });
+    };
+    var sp = el('button', 'btn', T('Speichern'));
+    sp.type = 'button';
+    sp.addEventListener('click', function () { speichern(false); });
+    var spa = el('button', 'btn btn--ghost', T('Speichern und auf bestehende Punkte anwenden'));
+    spa.type = 'button';
+    spa.title = T('Setzt bei allen Punkten die Person nach den Regeln (auch dort, wo von Hand abweichend eingetragen); jede Änderung steht im Verlauf.');
+    spa.addEventListener('click', function () {
+      if (confirm(T('Die Person wird bei allen Punkten nach den Regeln gesetzt – auch dort, wo von Hand etwas anderes eingetragen ist. Jede Änderung steht im Verlauf. Fortfahren?'))) speichern(true);
+    });
+    leiste.appendChild(abbr); leiste.appendChild(el('span', 'spacer')); leiste.appendChild(spa); leiste.appendChild(sp);
+    box.appendChild(leiste);
   }
 
   /* ------------------------------------------------ Roadmap-Band */
@@ -1774,14 +1910,19 @@
     unterthemaAuswahl(e ? e.unterthema : einzigerFilter('unterthema'));
     $('#fmPrio').value = e ? e.prio : 'Mittel';
     $('#fmStatus').value = e ? e.status : 'Open';
-    $('#fmVerant').value = e ? e.verantwortlicher : (Store.state.user || '');
+    // neue Punkte: Person kommt aus den Regeln (Baugruppe/Bereich/Thema), sonst von Hand
+    $('#fmVerant').value = e ? e.verantwortlicher : '';
     $('#fmTeam').value = e ? e.verantwortlichkeit : einzigerFilter('team');
     $('#fmBaugruppe').value = e ? (e.baugruppe || '') : einzigerFilter('baugruppe');
     $('#fmSeite').value = e ? (e.seite || '') : (Store.PAARIG.indexOf($('#fmBaugruppe').value) >= 0 ? 'Beidseitig' : '');
-    if (!e && Store.VERANT_STANDARD[$('#fmBaugruppe').value]) $('#fmVerant').value = Store.VERANT_STANDARD[$('#fmBaugruppe').value];
+    if (!e) {
+      var stdP = Store.standardPerson(formRegelDaten());
+      if (stdP) $('#fmVerant').value = stdP;
+    }
+    letzterStandard = Store.standardPerson(formRegelDaten());
     verantHinweis();
     $('#fmNacharbeit').value = e ? (e.nacharbeit || '') : '';
-    $('#fmZielRelease').value = e ? (e.zielRelease || '') : einzigerFilter('zielRelease');
+    $('#fmZielRelease').value = e ? (e.zielRelease || '') : (einzigerFilter('zielRelease') || Store.getRegeln().zielRelease || '');
     $('#fmKomponenten').value = e ? (e.komponenten || '') : '';
     $('#fmLhTitel').value = e ? (e.lhTitel || '') : '';
     $('#fmAnforderung').value = e ? (e.anforderung || '') : '';
@@ -3215,12 +3356,26 @@
     // bei Arm/Beine Seite "Beidseitig" vorbelegen
     $('#fmBaugruppe').addEventListener('change', function () {
       var bg = $('#fmBaugruppe').value;
-      if (Store.VERANT_STANDARD[bg]) $('#fmVerant').value = Store.VERANT_STANDARD[bg];
-      if (Store.PAARIG.indexOf(bg) >= 0 && !$('#fmSeite').value) $('#fmSeite').value = 'Beidseitig';
+      var std = Store.standardPerson(formRegelDaten());
+      if (std) $('#fmVerant').value = std;
+      if (Store.PAARIG.indexOf(bg) >= 0 && !$('#fmSeite').value) $('#fmSeite').value = Store.getRegeln().seite || '';
+      letzterStandard = std;
       verantHinweis();
+    });
+    // Bereich/Thema koennen eine speziellere Regel treffen (z. B. Übergreifend + Montage):
+    // Person nur ersetzen, wenn sie leer ist oder noch dem bisherigen Standard entspricht
+    ['#fmBereich', '#fmThema'].forEach(function (id) {
+      $(id).addEventListener('change', function () {
+        var std = Store.standardPerson(formRegelDaten()), ist = $('#fmVerant').value.trim();
+        if (!ist || ist === letzterStandard) $('#fmVerant').value = std;
+        letzterStandard = std;
+        verantHinweis();
+      });
     });
     $('#fmVerant').addEventListener('input', verantHinweis);
     $('#btnRegeln').addEventListener('click', regelnZeigen);
+    $('#dlgRegeln').addEventListener('close', function () { regelnEntwurf = null; });
+    regelnLaden();
 
     $('#fmBilder').addEventListener('change', function (ev) {
       var files = Array.prototype.slice.call(ev.target.files);
