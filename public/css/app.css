@@ -1247,3 +1247,11 @@ body:not([data-rolle="admin"]) .nur-admin { display: none !important; }
 .regeln__titel { font-size: 14.5px; margin: 18px 0 8px; }
 .regeln__tab td { vertical-align: top; }
 .regeln__wann { color: var(--ink-soft); font-size: 13px; }
+
+.regeln__kopf { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.regeln__edit td { vertical-align: middle; }
+.regeln__edit .select { width: 100%; min-width: 120px; padding: 6px 8px; }
+.regeln__felder { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.regeln__felder label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--ink-soft); }
+.regeln__leiste { display: flex; gap: 8px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+.regeln__leiste .spacer { flex: 1; }
