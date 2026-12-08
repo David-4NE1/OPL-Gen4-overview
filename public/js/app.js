@@ -1308,6 +1308,13 @@
   function formRegelDaten() {
     return { baugruppe: $('#fmBaugruppe').value, bereich: $('#fmBereich').value, thema: $('#fmThema').value };
   }
+  function kategorienLaden(danach) {
+    fetch('/api/kategorien', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (k) {
+      if (k) { Store.setKategorien(k); fuelleSelect($('#fmBereich'), Store.BEREICHE); render(); }
+      if (danach) danach();
+    }).catch(function () { if (danach) danach(); });
+  }
+
   function regelnLaden(danach) {
     fetch('/api/regeln', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (r) {
       if (r) Store.setRegeln(r);
@@ -1333,6 +1340,8 @@
   }
 
   var regelnEntwurf = null; // Admin bearbeitet: Kopie der Regeln
+  var kategorienEntwurf = null; // und der eigenen Kategorien
+  var katThema = '';
 
   function regelBeschreibung(x) {
     return T(x.baugruppe) + (x.feld ? ' + ' + (x.feld === 'bereich' ? T('Bereich') : T('Thema')) + ' „' + T(x.wert) + '“' : '');
@@ -1347,7 +1356,7 @@
   }
 
   function regelnZeigen() {
-    regelnLaden(function () { regelnAufbauen(); if (!$('#dlgRegeln').open) $('#dlgRegeln').showModal(); });
+    regelnLaden(function () { kategorienLaden(function () { regelnAufbauen(); if (!$('#dlgRegeln').open) $('#dlgRegeln').showModal(); }); });
   }
 
   function regelnAufbauen() {
@@ -1366,7 +1375,11 @@
     if (admin) {
       var bt = el('button', 'btn btn--ghost', T('✎ Regeln bearbeiten'));
       bt.type = 'button';
-      bt.addEventListener('click', function () { regelnEntwurf = JSON.parse(JSON.stringify(r)); regelnAufbauen(); });
+      bt.addEventListener('click', function () {
+        regelnEntwurf = JSON.parse(JSON.stringify(r));
+        kategorienEntwurf = JSON.parse(JSON.stringify(Store.getKategorienExtra()));
+        regelnAufbauen();
+      });
       kopf.appendChild(bt);
     }
     box.appendChild(kopf);
@@ -1410,6 +1423,15 @@
     t.appendChild(tb);
     box.appendChild(t);
 
+    // Eigene Kategorien (von Admins ergaenzt)
+    var ex = Store.getKategorienExtra();
+    var teile = [];
+    if (ex.bereiche.length) teile.push(T('Bereiche') + ': ' + ex.bereiche.join(', '));
+    if (ex.themen.length) teile.push(T('Themen') + ': ' + ex.themen.join(', '));
+    Object.keys(ex.unterthemen).forEach(function (t) { teile.push(T(t) + ' › ' + ex.unterthemen[t].join(', ')); });
+    box.appendChild(el('h3', 'regeln__titel', T('Eigene Kategorien')));
+    box.appendChild(el('p', 'regeln__wann', teile.length ? teile.join(' · ') : T('Noch keine – Admins ergänzen sie unter „✎ Regeln bearbeiten“.')));
+
     // 2. Wann greift welche Regel?
     box.appendChild(el('h3', 'regeln__titel', T('Wann greift welche Regel?')));
     var rt = el('table', 'aw-tab regeln__tab');
@@ -1436,6 +1458,73 @@
     });
     rt.appendChild(tb2);
     box.appendChild(rt);
+  }
+
+  // Admin: eigene Bereiche, Themen und Unterthemen ergaenzen (feste Werte bleiben)
+  function kategorienEditor(box) {
+    var k = kategorienEntwurf;
+    box.appendChild(el('h3', 'regeln__titel', T('Kategorien ergänzen')));
+    box.appendChild(el('p', 'regeln__wann', T('Feste Werte (grau) bleiben immer. Eigene Werte (blau) lassen sich entfernen, solange kein Punkt sie nutzt.')));
+    var nutzung = function (feld, wert, thema) {
+      return Store.state.entries.filter(function (e) { return e[feld] === wert && (!thema || e.thema === thema); }).length;
+    };
+    var gruppe = function (titel, basis, eigene, feld, thema, hinzu, weg) {
+      var g = el('div', 'kat');
+      g.appendChild(el('div', 'kat__titel', titel));
+      var chips = el('div', 'kat__chips');
+      basis.forEach(function (w) { chips.appendChild(el('span', 'kat__chip', T(w))); });
+      eigene.forEach(function (w) {
+        var c = el('span', 'kat__chip kat__chip--eigen', w);
+        var n = nutzung(feld, w, thema);
+        var x = el('button', 'kat__x', '×');
+        x.type = 'button';
+        x.title = n ? T('Wird von {n} Punkt(en) genutzt', { n: n }) : T('Entfernen');
+        x.disabled = !!n;
+        x.addEventListener('click', function () { weg(w); regelnAufbauen(); });
+        c.appendChild(x);
+        chips.appendChild(c);
+      });
+      g.appendChild(chips);
+      var zeile = el('div', 'kat__neu');
+      var inp = el('input', 'select');
+      inp.type = 'text'; inp.maxLength = 60; inp.placeholder = T('Neuer Eintrag');
+      var add = el('button', 'btn btn--ghost', T('+ Hinzufügen'));
+      add.type = 'button';
+      var tun = function () {
+        var v = inp.value.replace(/\s+/g, ' ').trim();
+        if (!v) return;
+        if (basis.concat(eigene).some(function (x) { return x.toLowerCase() === v.toLowerCase(); })) { toast(T('„{v}“ gibt es schon.', { v: v }), true); return; }
+        hinzu(v); regelnAufbauen();
+      };
+      add.addEventListener('click', tun);
+      inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); tun(); } });
+      zeile.appendChild(inp); zeile.appendChild(add);
+      g.appendChild(zeile);
+      box.appendChild(g);
+    };
+    var basisBereiche = Store.BEREICHE.filter(function (b) { return Store.istBasisKategorie('bereich', b); });
+    gruppe(T('Bereiche'), basisBereiche, k.bereiche, 'bereich', '',
+      function (v) { k.bereiche.push(v); }, function (v) { k.bereiche = k.bereiche.filter(function (x) { return x !== v; }); });
+    var basisThemen = Store.THEMEN.filter(function (t) { return Store.istBasisKategorie('thema', t); });
+    gruppe(T('Themen (Kategorien)'), basisThemen, k.themen, 'thema', '',
+      function (v) { k.themen.push(v); }, function (v) { k.themen = k.themen.filter(function (x) { return x !== v; }); delete k.unterthemen[v]; });
+
+    // Unterthemen je Thema
+    var alleThemen = basisThemen.concat(k.themen);
+    if (alleThemen.indexOf(katThema) < 0) katThema = alleThemen[0];
+    var wahl = el('div', 'kat__wahl');
+    wahl.appendChild(el('span', 'kat__titel', T('Unterthemen von')));
+    var sel = el('select', 'select');
+    alleThemen.forEach(function (t) { sel.appendChild(new Option(T(t), t)); });
+    sel.value = katThema;
+    sel.addEventListener('change', function () { katThema = sel.value; regelnAufbauen(); });
+    wahl.appendChild(sel);
+    box.appendChild(wahl);
+    var basisUnter = (Store.unterthemenVon(katThema) || []).filter(function (u) { return Store.istBasisKategorie('unterthema', u, katThema); });
+    var eigeneUnter = k.unterthemen[katThema] || [];
+    gruppe('', basisUnter, eigeneUnter, 'unterthema', katThema,
+      function (v) { (k.unterthemen[katThema] = k.unterthemen[katThema] || []).push(v); },
+      function (v) { k.unterthemen[katThema] = eigeneUnter.filter(function (x) { return x !== v; }); if (!k.unterthemen[katThema].length) delete k.unterthemen[katThema]; });
   }
 
   // Admin: Regeln per Auswahlmenue bearbeiten
@@ -1494,12 +1583,21 @@
     g.appendChild(lab1); g.appendChild(lab2);
     box.appendChild(g);
 
+    kategorienEditor(box);
+
     var leiste = el('div', 'regeln__leiste');
     var abbr = el('button', 'btn btn--ghost', T('Abbrechen'));
     abbr.type = 'button';
-    abbr.addEventListener('click', function () { regelnEntwurf = null; regelnAufbauen(); });
+    abbr.addEventListener('click', function () { regelnEntwurf = null; kategorienEntwurf = null; regelnAufbauen(); });
     var speichern = function (anwenden) {
-      fetch('/api/regeln', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r) })
+      var antwort = function (res) { return res.json().then(function (d) { if (!res.ok) throw new Error(d.error || 'HTTP ' + res.status); return d; }); };
+      fetch('/api/kategorien', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(kategorienEntwurf || Store.getKategorienExtra()) })
+        .then(antwort)
+        .then(function (k) {
+          Store.setKategorien(k); kategorienEntwurf = null;
+          fuelleSelect($('#fmBereich'), Store.BEREICHE); render();
+          return fetch('/api/regeln', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r) });
+        })
         .then(function (res) { return res.json().then(function (d) { if (!res.ok) throw new Error(d.error || 'HTTP ' + res.status); return d; }); })
         .then(function (d) {
           Store.setRegeln(d);
@@ -3144,7 +3242,8 @@
 
     Store.onError(function (msg) { toast(msg, true); });
     Store.onStatus(function (ok) { $('#offlineBanner').hidden = ok; });
-    Store.load();
+    // erst die Kategorien (eigene Bereiche/Unterthemen), dann die Punkte – sonst fielen eigene Werte beim Laden weg
+    kategorienLaden(function () { Store.load(); });
     if (window.__OPL_LOGIN_USER) {
       Store.setUser(window.__OPL_LOGIN_USER);
     }
@@ -3374,7 +3473,7 @@
     });
     $('#fmVerant').addEventListener('input', verantHinweis);
     $('#btnRegeln').addEventListener('click', regelnZeigen);
-    $('#dlgRegeln').addEventListener('close', function () { regelnEntwurf = null; });
+    $('#dlgRegeln').addEventListener('close', function () { regelnEntwurf = null; kategorienEntwurf = null; });
     regelnLaden();
 
     $('#fmBilder').addEventListener('change', function (ev) {

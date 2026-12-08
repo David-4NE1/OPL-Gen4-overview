@@ -1255,3 +1255,17 @@ body:not([data-rolle="admin"]) .nur-admin { display: none !important; }
 .regeln__felder label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--ink-soft); }
 .regeln__leiste { display: flex; gap: 8px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
 .regeln__leiste .spacer { flex: 1; }
+
+/* Kategorien ergaenzen */
+.kat { margin: 8px 0 12px; }
+.kat__titel { font-size: 12.5px; font-weight: 600; color: var(--ink-soft); margin-bottom: 6px; }
+.kat__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.kat__chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); font-size: 12.5px; color: var(--ink-soft); }
+.kat__chip--eigen { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border-color: var(--accent); color: var(--ink); font-weight: 600; }
+.kat__x { border: 0; background: none; color: var(--accent); font-weight: 700; cursor: pointer; padding: 0 2px; font-size: 14px; }
+.kat__x:disabled { color: var(--line); cursor: not-allowed; }
+.kat__neu { display: flex; gap: 6px; max-width: 460px; }
+.kat__neu .select { flex: 1; padding: 6px 8px; }
+.kat__wahl { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.kat__wahl .kat__titel { margin: 0; }
+.kat__wahl .select { padding: 6px 8px; }

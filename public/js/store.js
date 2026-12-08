@@ -118,6 +118,25 @@
   };
   function unterthemenVon(thema) { return UNTERTHEMEN[thema] || []; }
 
+  // Eigene Kategorien der Admins (GET /api/kategorien) ergaenzen die festen Listen.
+  // Die Arrays werden an Ort und Stelle geaendert, damit alle Verweise darauf gueltig bleiben.
+  var BASIS = { bereiche: BEREICHE.slice(), themen: THEMEN.slice(), unterthemen: JSON.parse(JSON.stringify(UNTERTHEMEN)) };
+  var kategorienExtra = { bereiche: [], themen: [], unterthemen: {} };
+  function setKategorien(k) {
+    if (!k || !Array.isArray(k.bereiche) || !Array.isArray(k.themen) || !k.unterthemen) return;
+    BEREICHE.length = 0; Array.prototype.push.apply(BEREICHE, k.bereiche);
+    THEMEN.length = 0; Array.prototype.push.apply(THEMEN, k.themen);
+    Object.keys(UNTERTHEMEN).forEach(function (t) { delete UNTERTHEMEN[t]; });
+    Object.keys(k.unterthemen).forEach(function (t) { UNTERTHEMEN[t] = k.unterthemen[t].slice(); });
+    kategorienExtra = k.extra || kategorienExtra;
+  }
+  function getKategorienExtra() { return kategorienExtra; }
+  function istBasisKategorie(art, wert, thema) {
+    if (art === 'bereich') return BASIS.bereiche.indexOf(wert) >= 0;
+    if (art === 'thema') return BASIS.themen.indexOf(wert) >= 0;
+    return (BASIS.unterthemen[thema] || []).indexOf(wert) >= 0;
+  }
+
   // Standard-Verantwortlichkeit je Person; greift nur, wenn das Feld leer ist
   var TEAM_STANDARD = {
     'marc zinner': 'Advanced Development',
@@ -191,7 +210,8 @@
       nacharbeit: NACHARBEIT.indexOf(e.nacharbeit) >= 0 ? e.nacharbeit : '',
       zielRelease: ZIEL_RELEASES.indexOf(e.zielRelease) >= 0 ? e.zielRelease
         : (statusNormalisieren(e.status) === 'Closed' ? ZIEL_RELEASE_ERLEDIGT : ''),
-      unterthema: unterthemenVon(e.thema).indexOf(e.unterthema) >= 0 ? e.unterthema : '',
+      // unbekannte Unterthemen behalten (eigene Kategorien; der Server prueft beim Speichern)
+      unterthema: unterthemenVon(e.thema).indexOf(e.unterthema) >= 0 || (e.unterthema && String(e.unterthema).length <= 60) ? String(e.unterthema || '') : '',
       komponenten: komponentenNormalisieren(e.komponenten),
       // Lastenheft: Kurztitel und Anforderung (Zielzustand) zum OPL-Punkt
       lhTitel: String(e.lhTitel || '').trim(),
@@ -682,7 +702,7 @@
 
   global.OPLStore = {
     BEREICHE: BEREICHE, PRIOS: PRIOS, STATI: STATI, FELD_NAMEN: FELD_NAMEN, istErledigt: istErledigt, statusNormalisieren: statusNormalisieren, VERANTWORTLICHKEITEN: VERANTWORTLICHKEITEN,
-    THEMEN: THEMEN, BAUGRUPPEN: BAUGRUPPEN, BAUGRUPPE_ALT: BAUGRUPPE_ALT, PAARIG: PAARIG, VERANT_STANDARD: VERANT_STANDARD, setRegeln: setRegeln, getRegeln: getRegeln, standardRegel: standardRegel, standardPerson: standardPerson, SEITEN: SEITEN, NACHARBEIT: NACHARBEIT, ZIEL_RELEASES: ZIEL_RELEASES, UNTERTHEMEN: UNTERTHEMEN, unterthemenVon: unterthemenVon, istThema: istThema, teamStandard: teamStandard, altesThemaInsTodo: altesThemaInsTodo,
+    THEMEN: THEMEN, BAUGRUPPEN: BAUGRUPPEN, BAUGRUPPE_ALT: BAUGRUPPE_ALT, PAARIG: PAARIG, VERANT_STANDARD: VERANT_STANDARD, setRegeln: setRegeln, getRegeln: getRegeln, setKategorien: setKategorien, getKategorienExtra: getKategorienExtra, istBasisKategorie: istBasisKategorie, standardRegel: standardRegel, standardPerson: standardPerson, SEITEN: SEITEN, NACHARBEIT: NACHARBEIT, ZIEL_RELEASES: ZIEL_RELEASES, UNTERTHEMEN: UNTERTHEMEN, unterthemenVon: unterthemenVon, istThema: istThema, teamStandard: teamStandard, altesThemaInsTodo: altesThemaInsTodo,
     state: state,
     load: load, subscribe: subscribe, onError: onError, onStatus: onStatus, isOnline: isOnline,
     add: add, update: update, updateNacheinander: updateNacheinander, remove: remove, cycle: cycle, byNr: byNr,

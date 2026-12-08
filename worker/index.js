@@ -325,7 +325,37 @@ async function handleAPI(url, method, request, env) {
 
   const db = env.DB;
   await schemaSicherstellen(db);
+  kategorienSetzen(await kategorienLaden(db));
   aktuelleRegeln = await regelnLaden(db);
+
+  // Kategorien (Bereiche, Themen, Unterthemen): lesen alle, ergaenzen nur Admins
+  if (path === '/api/kategorien' && method === 'GET') {
+    return json({ bereiche: BEREICHE_EFF, themen: Object.keys(UNTERTHEMEN), unterthemen: UNTERTHEMEN, extra: kategorienExtra });
+  }
+  if (path === '/api/kategorien' && method === 'PUT') {
+    if (!darf(sitzung, 'admin')) return keinRecht('admin');
+    const { kategorien, fehler } = kategorienPruefen(await request.json());
+    if (fehler.length) return json({ error: fehler.join('; ') }, 400);
+    // Entfernen nur, wenn kein Punkt die Kategorie noch nutzt
+    const weg = [];
+    for (const b of kategorienExtra.bereiche) if (!kategorien.bereiche.includes(b)) weg.push(['bereich', b, null]);
+    for (const t of kategorienExtra.themen) if (!kategorien.themen.includes(t)) weg.push(['thema', t, null]);
+    for (const [t, l] of Object.entries(kategorienExtra.unterthemen)) for (const u of l) if (!(kategorien.unterthemen[t] || []).includes(u)) weg.push(['unterthema', u, t]);
+    for (const [feld, wert, thema] of weg) {
+      const r = await db.prepare(`SELECT COUNT(*) AS n FROM entries WHERE ${feld} = ?${thema ? ' AND thema = ?' : ''}`).bind(...(thema ? [wert, thema] : [wert])).first();
+      if (r.n) return json({ error: `"${wert}" wird noch von ${r.n} Punkt(en) genutzt und kann nicht entfernt werden.` }, 400);
+    }
+    const jetzt = new Date().toISOString();
+    const text = 'Kategorien geändert: Bereiche +[' + kategorien.bereiche.join(', ') + '] · Themen +[' + kategorien.themen.join(', ') + '] · Unterthemen ' +
+      Object.entries(kategorien.unterthemen).map(([t, l]) => `${t}: +[${l.join(', ')}]`).join('; ');
+    await db.batch([
+      db.prepare("INSERT INTO settings (key, value) VALUES ('kategorien', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(kategorien)),
+      db.prepare('INSERT INTO changelog (nr, text, wann, wer) VALUES (0, ?, ?, ?)').bind(text, jetzt, sitzung.name)
+    ]);
+    kategorienSetzen(kategorien);
+    await standErhoehen(db, false);
+    return json({ bereiche: BEREICHE_EFF, themen: Object.keys(UNTERTHEMEN), unterthemen: UNTERTHEMEN, extra: kategorienExtra });
+  }
 
   // Regeln fuer Standardwerte: lesen alle, aendern nur Admins
   if (path === '/api/regeln' && method === 'GET') {
@@ -1429,7 +1459,7 @@ function regelnPruefen(r) {
   personen.forEach((x, i) => {
     if (!BAUGRUPPEN_LISTE.includes(x.baugruppe)) fehler.push(`Regel ${i + 1}: Baugruppe "${x.baugruppe}" unbekannt`);
     if (!['', 'bereich', 'thema'].includes(x.feld)) fehler.push(`Regel ${i + 1}: Bedingung unbekannt`);
-    if (x.feld === 'bereich' && !BEREICHE_LISTE.includes(x.wert)) fehler.push(`Regel ${i + 1}: Bereich "${x.wert}" unbekannt`);
+    if (x.feld === 'bereich' && !BEREICHE_EFF.includes(x.wert)) fehler.push(`Regel ${i + 1}: Bereich "${x.wert}" unbekannt`);
     if (x.feld === 'thema' && !themen.includes(x.wert)) fehler.push(`Regel ${i + 1}: Thema "${x.wert}" unbekannt`);
     if (!x.feld) x.wert = '';
   });
@@ -1478,7 +1508,7 @@ async function regelnAnwenden(db, regeln, wer) {
 const ZIEL_RELEASE_ERLEDIGT = '4.1.1';
 
 // Unterthemen je fester Kategorie (zweite Ebene); muss zu store.js passen
-const UNTERTHEMEN = {
+const UNTERTHEMEN_BASIS = {
   'Kollision & Bauraum': ['Bewegungsbereich & Endanschläge', 'Kabel- & Steckerfreigang', 'Aussparungen & Ausschnitte', 'Bauraum Aktuatoren & Gelenke', 'Bauraum Elektronik & Komponenten', 'Gehäuse & Shells', 'Kollisionsprüfung & Review'],
   'Kabel & Steckverbinder': ['Glasfaser & Trennstellen', 'Vorkonfektionierte Kabel & Kabelbaum', 'Stecker- & Kabeltypen', 'Kabelplan & Routing', 'Zugentlastung & Fixierung'],
   'Montage & Service': ['Montagereihenfolge', 'Zugänglichkeit & Werkzeug', 'Ausrichtung & Passstifte', 'Demontage & Service', 'Montageanleitung & Kennzeichnung', 'Funktionsprüfung im Aufbau'],
@@ -1490,6 +1520,49 @@ const UNTERTHEMEN = {
   'BOM/CAD & Dokumentation': ['BOM', 'CAD-Daten & Modellpflege', 'Zeichnungen & Normteile', 'Prozesse & Freigabe'],
   'Industrialisierung & Design': ['Fertigungsverfahren', 'Montagekonzept & Vorrichtungen', 'Design & Optik', 'Verpackung & Logistik', 'Serienreife & Kosten']
 };
+// Wirksame Liste: Basis plus eigene Kategorien der Admins (settings.kategorien), je Anfrage neu
+let UNTERTHEMEN = UNTERTHEMEN_BASIS;
+let BEREICHE_EFF = BEREICHE_LISTE;
+const KATEGORIEN_LEER = { bereiche: [], themen: [], unterthemen: {} };
+let kategorienExtra = KATEGORIEN_LEER;
+
+function kategorienSetzen(k) {
+  kategorienExtra = k || KATEGORIEN_LEER;
+  BEREICHE_EFF = BEREICHE_LISTE.concat(kategorienExtra.bereiche.filter(b => !BEREICHE_LISTE.includes(b)));
+  const u = {};
+  for (const [t, l] of Object.entries(UNTERTHEMEN_BASIS)) u[t] = l.slice();
+  for (const t of kategorienExtra.themen) if (!u[t]) u[t] = [];
+  for (const [t, l] of Object.entries(kategorienExtra.unterthemen)) {
+    if (!u[t]) continue;
+    for (const x of l) if (!u[t].includes(x)) u[t].push(x);
+  }
+  UNTERTHEMEN = u;
+}
+
+async function kategorienLaden(db) {
+  try {
+    const row = await db.prepare("SELECT value FROM settings WHERE key = 'kategorien'").first();
+    if (row && row.value) { const { kategorien, fehler } = kategorienPruefen(JSON.parse(row.value)); if (!fehler.length) return kategorien; }
+  } catch (e) { /* leer */ }
+  return KATEGORIEN_LEER;
+}
+
+// Eigene Kategorien pruefen: kurze Texte, keine Dopplungen mit der Basis
+function kategorienPruefen(k) {
+  const fehler = [];
+  const sauber = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const liste = (a, basis) => [...new Set((Array.isArray(a) ? a : []).map(sauber).filter(Boolean))].filter(x => !basis.includes(x)).slice(0, 50);
+  const bereiche = liste(k && k.bereiche, BEREICHE_LISTE);
+  const themen = liste(k && k.themen, Object.keys(UNTERTHEMEN_BASIS));
+  const alleThemen = Object.keys(UNTERTHEMEN_BASIS).concat(themen);
+  const unterthemen = {};
+  for (const [t, l] of Object.entries((k && k.unterthemen) || {})) {
+    if (!alleThemen.includes(t)) { fehler.push(`Unbekanntes Thema "${t}"`); continue; }
+    const neu = liste(l, UNTERTHEMEN_BASIS[t] || []);
+    if (neu.length) unterthemen[t] = neu;
+  }
+  return { kategorien: { bereiche, themen, unterthemen }, fehler };
+}
 
 // Komponenten: Teilenummern/Kennungen, gespeichert als "4101, 4701, X8" (wie im Client)
 function komponentenNormalisieren(v) {
@@ -1520,7 +1593,7 @@ function normalize(e) {
   if (status === 'Closed' && !zielRelease) zielRelease = ZIEL_RELEASE_ERLEDIGT;
   return {
     nr: e.nr,
-    bereich: BEREICHE.includes(e.bereich) ? e.bereich : BEREICHE[0],
+    bereich: BEREICHE_EFF.includes(e.bereich) ? e.bereich : BEREICHE_EFF[0],
     thema: e.thema || '',
     prio: PRIOS.includes(e.prio) ? e.prio : 'Mittel',
     verantwortlicher: String(e.verantwortlicher || '').trim() || standardPerson(aktuelleRegeln, { baugruppe, bereich: e.bereich, thema: e.thema }) || '',
