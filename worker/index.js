@@ -325,21 +325,8 @@ async function handleAPI(url, method, request, env) {
 
   const db = env.DB;
   await schemaSicherstellen(db);
-  // Einmalig (12/2026): Unterthema "Musterbau" unter "Montage & Service" ergaenzen
-  if (!(await db.prepare("SELECT value FROM settings WHERE key = 'kat_musterbau_v1'").first())) {
-    const k = await kategorienLaden(db);
-    const l = k.unterthemen['Montage & Service'] || [];
-    if (!l.includes('Musterbau')) l.push('Musterbau');
-    const neu = { ...k, unterthemen: { ...k.unterthemen, 'Montage & Service': l } };
-    const jetzt = new Date().toISOString();
-    await db.batch([
-      db.prepare("INSERT INTO settings (key, value) VALUES ('kategorien', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(neu)),
-      db.prepare('INSERT INTO changelog (nr, text, wann, wer) VALUES (0, ?, ?, ?)').bind('Kategorie ergänzt: Montage & Service › Musterbau', jetzt, 'Automatik'),
-      db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('kat_musterbau_v1', ?)").bind(jetzt)
-    ]);
-  }
-  kategorienSetzen(await kategorienLaden(db));
-  aktuelleRegeln = await regelnLaden(db);
+  // Regeln und Kategorien nur fuer Routen, die sie brauchen (nicht fuer die 30-s-Abfrage /api/stand oder Bilder)
+  if (path !== '/api/stand' && !path.startsWith('/api/bild/')) await einstellungenLaden(db);
 
   // Kategorien (Bereiche, Themen, Unterthemen): lesen alle, ergaenzen nur Admins
   if (path === '/api/kategorien' && method === 'GET') {
@@ -1425,6 +1412,19 @@ async function schemaSicherstellen(db) {
         db.prepare('INSERT OR IGNORE INTO releases (name) VALUES (?)').bind(n))
     ]);
   }
+  // Einmalig (12/2026): Unterthema "Musterbau" unter "Montage & Service" ergaenzen
+  if (!(await db.prepare("SELECT value FROM settings WHERE key = 'kat_musterbau_v1'").first())) {
+    const k = await kategorienLaden(db);
+    const l = k.unterthemen['Montage & Service'] || [];
+    if (!l.includes('Musterbau')) l.push('Musterbau');
+    const neu = { ...k, unterthemen: { ...k.unterthemen, 'Montage & Service': l } };
+    const jetzt = new Date().toISOString();
+    await db.batch([
+      db.prepare("INSERT INTO settings (key, value) VALUES ('kategorien', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(neu)),
+      db.prepare('INSERT INTO changelog (nr, text, wann, wer) VALUES (0, ?, ?, ?)').bind('Kategorie ergänzt: Montage & Service › Musterbau', jetzt, 'Automatik'),
+      db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('kat_musterbau_v1', ?)").bind(jetzt)
+    ]);
+  }
   schemaOk = true;
 }
 
@@ -1479,6 +1479,22 @@ function regelnPruefen(r) {
   const zielRelease = ZIEL_RELEASES.includes(r && r.zielRelease) ? r.zielRelease : '';
   const seite = ['Links', 'Rechts', 'Beidseitig'].includes(r && r.seite) ? r.seite : '';
   return { regeln: { personen, zielRelease, seite }, fehler };
+}
+
+// Regeln und Kategorien aus settings mit einer Abfrage laden und je Instanz 60 s merken
+// (Aenderungen per PUT gelten in derselben Instanz sofort, in anderen nach spaetestens 60 s)
+let einstellungenZeit = 0;
+async function einstellungenLaden(db) {
+  if (Date.now() - einstellungenZeit < 60e3) return;
+  const { results } = await db.prepare("SELECT key, value FROM settings WHERE key IN ('regeln', 'kategorien')").all();
+  const wert = k => (results.find(r => r.key === k) || {}).value;
+  let kat = KATEGORIEN_LEER;
+  try { if (wert('kategorien')) { const p = kategorienPruefen(JSON.parse(wert('kategorien'))); if (!p.fehler.length) kat = p.kategorien; } } catch (e) { /* leer */ }
+  kategorienSetzen(kat);
+  let reg = REGELN_STANDARD;
+  try { if (wert('regeln')) { const p = regelnPruefen(JSON.parse(wert('regeln'))); if (!p.fehler.length) reg = p.regeln; } } catch (e) { /* Standard */ }
+  aktuelleRegeln = reg;
+  einstellungenZeit = Date.now();
 }
 
 async function regelnLaden(db) {
