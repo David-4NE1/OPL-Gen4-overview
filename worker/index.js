@@ -325,6 +325,19 @@ async function handleAPI(url, method, request, env) {
 
   const db = env.DB;
   await schemaSicherstellen(db);
+  // Einmalig (12/2026): Unterthema "Musterbau" unter "Montage & Service" ergaenzen
+  if (!(await db.prepare("SELECT value FROM settings WHERE key = 'kat_musterbau_v1'").first())) {
+    const k = await kategorienLaden(db);
+    const l = k.unterthemen['Montage & Service'] || [];
+    if (!l.includes('Musterbau')) l.push('Musterbau');
+    const neu = { ...k, unterthemen: { ...k.unterthemen, 'Montage & Service': l } };
+    const jetzt = new Date().toISOString();
+    await db.batch([
+      db.prepare("INSERT INTO settings (key, value) VALUES ('kategorien', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(neu)),
+      db.prepare('INSERT INTO changelog (nr, text, wann, wer) VALUES (0, ?, ?, ?)').bind('Kategorie ergänzt: Montage & Service › Musterbau', jetzt, 'Automatik'),
+      db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('kat_musterbau_v1', ?)").bind(jetzt)
+    ]);
+  }
   kategorienSetzen(await kategorienLaden(db));
   aktuelleRegeln = await regelnLaden(db);
 
