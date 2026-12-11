@@ -3476,13 +3476,46 @@
     $('#dlgRegeln').addEventListener('close', function () { regelnEntwurf = null; kategorienEntwurf = null; });
     regelnLaden();
 
-    $('#fmBilder').addEventListener('change', function (ev) {
-      var files = Array.prototype.slice.call(ev.target.files);
-      Promise.all(files.map(ladeBild)).then(function (bilder) {
-        editBilder = editBilder.concat(bilder);
+    // Bilder hinzufuegen: Dateiauswahl, Drag & Drop (auf den ganzen Dialog) und Einfuegen (Strg+V)
+    function bilderHinzufuegen(files) {
+      var bilder = Array.prototype.slice.call(files || []).filter(function (f) { return /^image\//.test(f.type); });
+      if (!bilder.length) { toast(T('Nur Bilddateien können hinzugefügt werden.'), true); return; }
+      if (!Store.darf('bearbeiten')) return;
+      Promise.all(bilder.map(ladeBild)).then(function (neu) {
+        editBilder = editBilder.concat(neu);
         renderEditBilder();
-        ev.target.value = '';
+        toast(neu.length === 1 ? T('1 Bild hinzugefügt') : T('{n} Bilder hinzugefügt', { n: neu.length }));
       }).catch(function (err) { toast(err.message, true); });
+    }
+    $('#fmBilder').addEventListener('change', function (ev) {
+      bilderHinzufuegen(ev.target.files);
+      ev.target.value = '';
+    });
+    var drop = $('#fmDrop'), dlg = $('#dlgEdit'), ziehTiefe = 0;
+    var hatDateien = function (ev) { return ev.dataTransfer && Array.prototype.indexOf.call(ev.dataTransfer.types || [], 'Files') >= 0; };
+    drop.addEventListener('click', function () { $('#fmBilder').click(); });
+    drop.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); $('#fmBilder').click(); } });
+    dlg.addEventListener('dragenter', function (ev) {
+      if (!hatDateien(ev)) return;
+      ev.preventDefault(); ziehTiefe++; drop.classList.add('is-ziehen'); dlg.classList.add('is-ziehen');
+    });
+    dlg.addEventListener('dragover', function (ev) { if (hatDateien(ev)) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; } });
+    dlg.addEventListener('dragleave', function (ev) {
+      if (!hatDateien(ev)) return;
+      ziehTiefe = Math.max(0, ziehTiefe - 1);
+      if (!ziehTiefe) { drop.classList.remove('is-ziehen'); dlg.classList.remove('is-ziehen'); }
+    });
+    dlg.addEventListener('drop', function (ev) {
+      if (!hatDateien(ev)) return;
+      ev.preventDefault(); ziehTiefe = 0; drop.classList.remove('is-ziehen'); dlg.classList.remove('is-ziehen');
+      bilderHinzufuegen(ev.dataTransfer.files);
+    });
+    dlg.addEventListener('paste', function (ev) {
+      var items = Array.prototype.slice.call((ev.clipboardData && ev.clipboardData.items) || []);
+      var dateien = items.filter(function (i) { return i.kind === 'file' && /^image\//.test(i.type); }).map(function (i) { return i.getAsFile(); });
+      if (!dateien.length) return; // normaler Text-Einfuegevorgang
+      ev.preventDefault();
+      bilderHinzufuegen(dateien);
     });
 
     $('#fmTodo').addEventListener('input', todoHoeheAnpassen);
