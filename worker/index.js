@@ -215,7 +215,7 @@ export default {
     // neue Adresse abgelehnt.
     if (OPL_GESPERRT && method !== 'GET' && !['/api/login', '/api/logout'].includes(url.pathname)) {
       return corsResponse(json({
-        error: `Die OPL ist umgezogen und hier gesperrt – bitte ${OPL_NEUE_ADRESSE} verwenden. / The OPL has moved – please use ${OPL_NEUE_ADRESSE}.`,
+        error: `We moved the OPL to eddy – this version is read-only. Please use ${OPL_NEUE_ADRESSE}.`,
         umgezogen: OPL_NEUE_ADRESSE
       }, 423));
     }
@@ -309,7 +309,7 @@ async function handleAPI(url, method, request, env) {
 
   // Nach dem Umzug: alte OPL nur noch fuer Admins lesbar (Archiv)
   if (OPL_GESPERRT && sitzung.rolle !== 'admin' && path !== '/api/logout') {
-    return json({ error: `Die OPL ist umgezogen – bitte ${OPL_NEUE_ADRESSE} verwenden. / The OPL has moved – please use ${OPL_NEUE_ADRESSE}.`, umgezogen: OPL_NEUE_ADRESSE }, 423);
+    return json({ error: `We moved the OPL to eddy. Please use ${OPL_NEUE_ADRESSE}.`, umgezogen: OPL_NEUE_ADRESSE }, 423);
   }
 
   // --- Admin-Routen: Freigabeliste und Rollen verwalten ---
@@ -601,8 +601,8 @@ async function handleAPI(url, method, request, env) {
 // Release-Aenderungen laden die Browser die volle Liste (STAND_VOLL), sonst
 // nur die geaenderten Punkte.
 // Umzug auf den Pre-Series Development Server: true = Schreibsperre fuer alle, Lesen nur Admin (Hinweis im Browser: js/umzug-hinweis.js)
-const OPL_GESPERRT = false; // muss zu AKTIV in public/js/umzug-hinweis.js passen
-const OPL_NEUE_ADRESSE = 'http://100.64.0.52:8000/#/opl';
+const OPL_GESPERRT = true; // muss zu AKTIV in public/js/umzug-hinweis.js passen
+const OPL_NEUE_ADRESSE = 'https://eddy.theblockbrain.ai/apps/opl-4ne1-gen4-3xvxht/';
 
 const STAND_RELEVANT = /^\/api\/(entries|import|reset|releases|forderungen|ziele)/;
 const STAND_VOLL = /^\/api\/(import|reset|releases)/;

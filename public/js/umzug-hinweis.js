@@ -11,10 +11,10 @@
   'use strict';
 
   // Sperre an/aus – muss zu OPL_GESPERRT in worker/index.js passen
-  var AKTIV = false;
+  var AKTIV = true;
   if (!AKTIV) { window.OPLUmzug = { angemeldet: function () {} }; return; }
 
-  var ZIEL = 'http://100.64.0.52:8000/#/opl';
+  var ZIEL = 'https://eddy.theblockbrain.ai/apps/opl-4ne1-gen4-3xvxht/';
 
   var CSS = [
     '.umzug{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;',
@@ -68,14 +68,13 @@
     box.innerHTML =
       '<div class="umzug__karte">' +
         '<div class="umzug__icon" aria-hidden="true">📦</div>' +
-        '<h1 id="umzugTitel">Die OPL ist umgezogen</h1>' +
-        '<h2 lang="en">The OPL has moved</h2>' +
-        '<p>Ab sofort wird die OPL auf dem Pre-Series Development Server weitergeführt. Diese Version ist gesperrt und wird nicht mehr aktualisiert.</p>' +
-        '<p class="umzug__en" lang="en">From now on, the OPL is maintained on the Pre-Series Development server. This version is locked and will no longer be updated.</p>' +
+        '<h1 id="umzugTitel" lang="en">We moved the OPL to eddy</h1>' +
+        '<h2 lang="en">Neura\u2019s new hosting tool</h2>' +
+        '<p lang="en">We moved the OPL to eddy (Neura\u2019s new hosting tool). Please follow this link:</p>' +
         '<a class="umzug__link" href="' + ZIEL + '">' + ZIEL + '</a>' +
         '<div class="umzug__hinweis">' +
-          '<p><strong>Hinweis:</strong> Benutzername und Startpasswort solltest du von <strong>David Rybinski (david.rybinski@neura-robotics.com)</strong> bekommen haben. Falls noch nicht: Die Mail kommt heute, am <strong>10.11. bis spätestens 11:00 Uhr</strong>. Bei Problemen gerne melden.</p>' +
-          '<p class="umzug__en" lang="en"><strong>Note:</strong> You should have received your username and initial password from <strong>David Rybinski (david.rybinski@neura-robotics.com)</strong>. If not yet, you will receive the email today, <strong>10 Nov, by 11:00 at the latest</strong>. If you have any problems, please get in touch.</p>' +
+          '<p lang="en">If you have any questions, please get in touch with <strong>David Rybinski</strong>: ' +
+          '<a href="mailto:david.rybinski@neura-robotics.com"><strong>david.rybinski@neura-robotics.com</strong></a></p>' +
         '</div>' +
         '<div class="umzug__admin" id="umzugAdmin"></div>' +
       '</div>';
@@ -103,7 +102,7 @@
     if (document.querySelector('.umzug-banner')) return;
     var b = document.createElement('div');
     b.className = 'umzug-banner';
-    b.innerHTML = '🔒 Archiv, nur lesen / read-only – aktuelle OPL: <a href="' + ZIEL + '">' + ZIEL + '</a>';
+    b.innerHTML = '🔒 Read-only archive – the OPL is now on eddy: <a href="' + ZIEL + '">' + ZIEL + '</a>';
     document.body.appendChild(b);
   }
 
@@ -118,7 +117,7 @@
     aufbauen();
     if (frei && istAdmin) return;
     if (istAdmin) {
-      adminZeile('<button type="button" class="umzug__weiter">Als Admin weiter (nur lesen)</button>', adminFrei);
+      adminZeile('<button type="button" class="umzug__weiter">Continue as admin (read-only)</button>', adminFrei);
       sperren(true);
     } else {
       adminZeile('', null);
@@ -134,7 +133,7 @@
       if (a && a.authenticated) { angemeldet(!!a.isAdmin); return; }
       if (hatLogin) {
         // Nicht angemeldet: Admin kann sich ueber das Login darunter anmelden
-        adminZeile('<button type="button">Admin-Anmeldung (Archiv, nur lesen)</button>', function () {
+        adminZeile('<button type="button">Admin sign-in (read-only archive)</button>', function () {
           sperren(false);
           var f = document.getElementById('loginEmail');
           if (f) f.focus();
