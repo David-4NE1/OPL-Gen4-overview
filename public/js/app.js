@@ -239,6 +239,55 @@
     return txt;
   }
 
+  // Admin: alle freigeschalteten Adressen mit Rolle und Aktivitaet (aus Punkten und Protokoll) als CSV
+  function zugriffExport() {
+    var nameVon = function (email) {
+      return (String(email).split('@')[0] || '').split('.').map(function (p) { return p.charAt(0).toUpperCase() + p.slice(1).toLowerCase(); }).join(' ');
+    };
+    var protokoll = [];
+    var seite = function (nach) {
+      return fetch('/api/log?nach_id=' + nach + '&limit=5000', { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
+      }).then(function (l) {
+        protokoll = protokoll.concat(l);
+        return l.length === 5000 ? seite(l[l.length - 1].id) : null;
+      });
+    };
+    toast(T('Zugriffsliste wird erstellt …'));
+    Promise.all([adminAnfrage('GET', '/api/admin/emails'), seite(0)]).then(function (res) {
+      var liste = res[0] || [];
+      var akt = {}; // Name -> Aktivitaet
+      var person = function (n) {
+        n = String(n || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+        return n ? (akt[n] = akt[n] || { angelegt: 0, aenderungen: 0, zuletzt: '' }) : null;
+      };
+      Store.state.entries.forEach(function (e) { var a = person(e.erstelltVon); if (a) a.angelegt++; });
+      protokoll.forEach(function (z) {
+        var a = person(z.wer); if (!a) return;
+        a.aenderungen++;
+        if (z.wann > a.zuletzt) a.zuletzt = z.wann;
+      });
+      var zeilen = [['E-Mail', 'Name', 'Rolle', 'Extern', 'Status', 'Punkte angelegt', 'Änderungen im Protokoll', 'Zuletzt aktiv']];
+      var bekannt = {};
+      liste.forEach(function (z) {
+        var n = nameVon(z.email); bekannt[n] = true;
+        var a = akt[n] || { angelegt: 0, aenderungen: 0, zuletzt: '' };
+        zeilen.push([z.email, n, z.rolle, z.extern ? 'ja' : 'nein', 'freigeschaltet', a.angelegt, a.aenderungen, a.zuletzt ? a.zuletzt.slice(0, 10) : '']);
+      });
+      // Namen, die aktiv waren, aber nicht (mehr) auf der Freigabeliste stehen
+      Object.keys(akt).sort().forEach(function (n) {
+        if (bekannt[n] || /^(Automatik|Excel-Import|Startstand)/i.test(n)) return;
+        var a = akt[n];
+        zeilen.push(['', n, '', '', 'nicht (mehr) auf der Liste – nur Aktivität', a.angelegt, a.aenderungen, a.zuletzt ? a.zuletzt.slice(0, 10) : '']);
+      });
+      var csv = '\ufeff' + zeilen.map(function (z) {
+        return z.map(function (v) { v = String(v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(';');
+      }).join('\r\n');
+      download(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'OPL_Zugriffsliste_' + Store.heute() + '.csv');
+      toast(T('Zugriffsliste exportiert: {n} Adressen', { n: liste.length }));
+    }).catch(function (err) { toast(T('Export fehlgeschlagen: {m}', { m: err.message }), true); });
+  }
+
   function download(blob, name) {
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
@@ -3379,6 +3428,7 @@
       else if (act === 'log') zeigeLog();
       else if (act === 'admin') zeigeAdmin();
       else if (act === 'umzug') datenpaketUmzug();
+      else if (act === 'zugriff-export') zugriffExport();
       else if (act === 'reset' && !Store.isOnline()) {
         toast(T('Keine Verbindung zum Server – Zurücksetzen ist gerade nicht möglich.'), true);
       }
@@ -3395,6 +3445,7 @@
     if (Store.darf('admin')) {
       $('#btnAdminMenu').hidden = false;
       $('#btnUmzugMenu').hidden = false;
+      $('#btnZugriffMenu').hidden = false;
       $('#adminMenuDivider').hidden = false;
     }
 
